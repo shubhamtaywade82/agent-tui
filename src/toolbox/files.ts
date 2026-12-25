@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 import { defineTool } from '@nemesis-oss/ollama-sdk';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, appendFileSync, rmSync, realpathSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, lstatSync, appendFileSync, rmSync, realpathSync } from 'node:fs';
 import { resolve, relative, join, basename, dirname, extname, isAbsolute, sep } from 'node:path';
 import { loadConfig, loadGitHubToken, resolvePath } from '../config.js';
 import { log } from '../logger.js';
@@ -73,6 +73,29 @@ export const readFilesTool = defineTool({
   },
 });
 
+/**
+ * Resolve a path strictly inside the workspace root for writes and deletes.
+ * Walks up to the nearest existing ancestor so symlinked parents and symlink
+ * leaf targets pointing outside cwd are both rejected.
+ */
+function resolveWorkspaceTarget(p: string): string | null {
+  const realCwd = realpathOrSelf(resolve(process.cwd()));
+  const abs = resolvePath(p);
+  let cursor = abs;
+  const tail: string[] = [];
+  while (!existsSync(cursor)) {
+    const parent = dirname(cursor);
+    if (parent === cursor) return null;
+    tail.unshift(basename(cursor));
+    cursor = parent;
+  }
+  const realAncestor = realpathOrSelf(cursor);
+  const candidate = tail.length > 0 ? join(realAncestor, ...tail) : realAncestor;
+  if (!isWithin(realCwd, candidate)) return null;
+  if (existsSync(abs) && !isWithin(realCwd, realpathOrSelf(abs))) return null;
+  return candidate;
+}
+
 /** Write content to a file (creates parent dirs). */
 export const writeFileTool = defineTool({
   name: 'write_file',
@@ -84,7 +107,8 @@ export const writeFileTool = defineTool({
   }),
   timeoutMs: 10_000,
   execute: async ({ path, content, append }) => {
-    const abs = resolvePath(path);
+    const abs = resolveWorkspaceTarget(path);
+    if (!abs) return `Refused: outside the workspace: ${path}`;
     mkdirSync(dirname(abs), { recursive: true });
     if (append) appendFileSync(abs, content, 'utf8');
     else writeFileSync(abs, content, 'utf8');
@@ -206,14 +230,22 @@ export const deletePathTool = defineTool({
   timeoutMs: 10_000,
   execute: async ({ path }) => {
     const abs = resolvePath(path);
-    const cwd = process.cwd();
-    // Compare path segments, not string prefixes: `..cache` inside the project is allowed.
-    if (abs === cwd || !isWithin(cwd, abs)) return `Refused: cannot delete path outside working directory: ${abs}`;
-    if (!existsSync(abs)) return `Path not found: ${abs}`;
+    const realCwd = realpathOrSelf(resolve(process.cwd()));
+    // Compare resolved real path segments so symlinked parents and `..cache` are handled safely.
+    const parentReal = realpathOrSelf(dirname(abs));
+    if (!isWithin(realCwd, parentReal)) {
+      return `Refused: cannot delete path outside working directory: ${abs}`;
+    }
+    const target = resolveWorkspaceTarget(path);
+    if (!target || target === realCwd) return `Refused: cannot delete path outside working directory: ${abs}`;
+    let isLink = false;
+    try { isLink = lstatSync(abs).isSymbolicLink(); } catch { /* does not exist */ }
+    if (!existsSync(abs) && !isLink) return `Path not found: ${abs}`;
+    const deleteTarget = isLink ? abs : target;
     try {
-      rmSync(abs, { recursive: true, force: true });
-      log.info('delete_path', { path: abs });
-      return `Deleted: ${abs}`;
+      rmSync(deleteTarget, { recursive: true, force: true });
+      log.info('delete_path', { path: deleteTarget });
+      return `Deleted: ${deleteTarget}`;
     } catch (e: any) { return `Delete failed: ${e.message}`; }
   },
 });

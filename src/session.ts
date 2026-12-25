@@ -33,7 +33,15 @@ function sessionsDir(): string {
   return dir;
 }
 
+const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
+/** True when `id` is a safe session identifier with no path separators or traversal characters. */
+export function isValidSessionId(id: string): boolean {
+  return SESSION_ID_RE.test(id);
+}
+
 function sessionPath(id: string): string {
+  if (!isValidSessionId(id)) throw new Error(`Invalid session id: ${id}`);
   return resolve(sessionsDir(), `${id}.json`);
 }
 

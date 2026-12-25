@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { listTreeTool, readFilesTool, resolveReadable } from '../src/toolbox/files.js';
+import { listTreeTool, readFilesTool, resolveReadable, writeFileTool } from '../src/toolbox/files.js';
 
 const REFUSED = /outside the workspace/;
 
@@ -74,5 +74,21 @@ test('list_tree is confined the same way', async () => {
     assert.match(out, REFUSED);
     const inside = String(await listTreeTool.execute({ path: '.' }, {} as never));
     assert.match(inside, /notes\.txt/);
+  } finally { env.cleanup(); }
+});
+
+test('REV-P0-07: write_file refuses traversal, absolute outside paths, and symlinks pointing outside', async () => {
+  const env = setup();
+  try {
+    const out1 = String(await writeFileTool.execute({ path: '../outside/pwned.txt', content: 'x' }, {} as never));
+    const out2 = String(await writeFileTool.execute({ path: join(env.outside, 'pwned.txt'), content: 'x' }, {} as never));
+    const out3 = String(await writeFileTool.execute({ path: 'link.txt', content: 'overwrite' }, {} as never));
+    assert.match(out1, /^Refused:/);
+    assert.match(out2, /^Refused:/);
+    assert.match(out3, /^Refused:/);
+    const secretAfter = String(await readFilesTool.execute({ paths: ['notes.txt'] }, {} as never));
+    assert.match(secretAfter, /inside/);
+    const ok = String(await writeFileTool.execute({ path: 'sub/allowed.txt', content: 'ok' }, {} as never));
+    assert.match(ok, /^Wrote 2 bytes/);
   } finally { env.cleanup(); }
 });
