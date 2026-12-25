@@ -2,7 +2,8 @@
  * CommandPolicy — §11.2. Allowlist/denylist gates.
  */
 import { describe, expect, it } from 'vitest';
-import { CommandPolicy } from '../../../src/supervisor/sandbox/policy.js';
+import { buildSandboxHostConfig } from '../../../src/supervisor/sandbox/executor.js';
+import { CommandPolicy, parseCommandArgv } from '../../../src/supervisor/sandbox/policy.js';
 
 describe('CommandPolicy', () => {
   it('allows commands on the allowlist', () => {
@@ -56,5 +57,42 @@ describe('CommandPolicy', () => {
     expect(r.allowed).toMatchObject({ PATH: '/bin', HOME: '/root', NODE_ENV: 'test' });
     expect(r.allowed).not.toHaveProperty('SECRET');
     expect(r.blocked).toEqual(['SECRET']);
+  });
+
+  it('REV-P0-08: blocks shell chaining, substitution, redirection, and newlines', () => {
+    const p = new CommandPolicy();
+    for (const cmd of [
+      'ls; id',
+      'ls && whoami',
+      'ls | cat',
+      'echo $(id)',
+      'echo `id`',
+      'cat README.md > /tmp/x',
+      'git status\nid',
+      'ls "unclosed',
+    ]) {
+      expect(p.evaluate(cmd).allowed, `must deny: ${cmd}`).toBe(false);
+    }
+    expect(p.evaluate('git blame README.md').allowed).toBe(true);
+    expect(p.evaluate('git stash list').allowed).toBe(true);
+    expect(p.evaluate('git status-evil').allowed).toBe(false);
+  });
+
+  it('REV-P0-08: parseCommandArgv splits quoted args without a shell', () => {
+    expect(parseCommandArgv('grep "hello world" README.md')).toEqual([
+      'grep',
+      'hello world',
+      'README.md',
+    ]);
+    expect(parseCommandArgv('ls; id')).toBeNull();
+  });
+
+  it('REV-P0-08: buildSandboxHostConfig sets PID, capability, privilege, and non-exec tmpfs limits', () => {
+    const hc = buildSandboxHostConfig([]);
+    expect(hc.PidsLimit).toBeGreaterThan(0);
+    expect(hc.CapDrop).toEqual(['ALL']);
+    expect(hc.SecurityOpt).toContain('no-new-privileges');
+    expect(hc.ReadonlyRootfs).toBe(true);
+    expect(hc.Tmpfs?.['/tmp']).not.toMatch(/\bexec\b/);
   });
 });
