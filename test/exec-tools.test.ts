@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runCodeTool, runShellTool } from '../src/toolbox/code.js';
+import { calculator } from '../src/tools.js';
 
 const run = (tool: { execute: (a: any, c: any) => unknown }, args: Record<string, unknown>) =>
   Promise.resolve(tool.execute(args, {} as never)).then(String);
@@ -48,4 +49,30 @@ test('run_shell reports a timeout as a timeout, not as a generic failure', async
 test('run_shell refuses a command the policy blocks, and runs nothing', async () => {
   const out = await run(runShellTool, { command: 'rm -rf ~' });
   assert.match(out, /^Blocked by command policy/);
+});
+
+test('REV-P0-06: calculator evaluates valid arithmetic accurately', async () => {
+  assert.equal(await run(calculator, { expression: '25 * 38' }), '950');
+  assert.equal(await run(calculator, { expression: ' (2 + 3) * 4 - 10 / 2 ' }), '15');
+  assert.equal(await run(calculator, { expression: '2 ** 3 ** 2' }), '512');
+  assert.equal(await run(calculator, { expression: '-5 + +3' }), '-2');
+  assert.equal(await run(calculator, { expression: '17 % 5' }), '2');
+  assert.equal(await run(calculator, { expression: '1.5e2 + 0.5' }), '150.5');
+});
+
+test('REV-P0-06: calculator rejects arbitrary JavaScript and deeply nested input', async () => {
+  const payloads = [
+    'typeof process',
+    'globalThis.pwned = 1',
+    '(() => 42)()',
+    'constructor.constructor("return 1")()',
+    '1 + 1; process.version',
+    'Math.random()',
+    '1 ? 2 : 3',
+    '('.repeat(40) + '1' + ')'.repeat(40),
+    '1+'.repeat(300) + '1',
+  ];
+  for (const expression of payloads) {
+    await assert.rejects(() => run(calculator, { expression }), /invalid|too deep|too long/i, `must reject: ${expression}`);
+  }
 });
