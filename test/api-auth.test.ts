@@ -84,3 +84,17 @@ test('resolveApiBinding accepts a non-loopback bind with a strong configured tok
 test('resolveApiBinding rejects a short configured token', () => {
   assert.throws(() => resolveApiBinding({ AGENT_API_TOKEN: 'short' }), /at least 16 characters/);
 });
+
+test('REV-P0-07: /sessions rejects path traversal IDs and /embed rejects malformed JSON with 400', async () => {
+  const badIdRes = await fetch(`${base}/sessions/..%2F..%2Fetc%2Fpasswd`, {
+    headers: { authorization: `Bearer ${TOKEN}` },
+  });
+  assert.equal(badIdRes.status, 400);
+
+  const badJsonRes = await fetch(`${base}/embed`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    body: '{not-json',
+  });
+  assert.equal(badJsonRes.status, 400);
+});

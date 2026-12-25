@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -45,4 +45,18 @@ test('refuses to delete the project root itself', () => inWorkspace(async (dir) 
 
 test('refuses an absolute path outside the project', () => inWorkspace(async () => {
   assert.match(await del('/etc/hostname-does-not-matter'), /^Refused/);
+}));
+
+test('REV-P0-07: refuses deleting through a symlinked directory pointing outside the project', () => inWorkspace(async (dir) => {
+  const outsideDir = join(dir, '..', 'outside-dir');
+  mkdirSync(outsideDir);
+  const victim = join(outsideDir, 'keep.txt');
+  writeFileSync(victim, 'important');
+  symlinkSync(outsideDir, join(dir, 'symdir'));
+  try {
+    assert.match(await del('symdir/keep.txt'), /^Refused/);
+    assert.equal(existsSync(victim), true);
+  } finally {
+    rmSync(outsideDir, { recursive: true, force: true });
+  }
 }));

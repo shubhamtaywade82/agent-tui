@@ -27,7 +27,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { runAgent, shutdownAgent, type AgentRunOptions } from './agent.js';
 import { getProviderAsync } from './providers.js';
 import { getToolRegistry } from './toolbox/index.js';
-import { listSessions, loadSession } from './session.js';
+import { listSessions, loadSession, isValidSessionId } from './session.js';
 import { loadConfig, type AgentConfig } from './config.js';
 import { initLogger, log } from './logger.js';
 import { randomUUID } from 'node:crypto';
@@ -167,10 +167,17 @@ async function handleChat(req: IncomingMessage, res: ServerResponse, stream: boo
 
 async function handleEmbed(req: IncomingMessage, res: ServerResponse, cfg: AgentConfig): Promise<void> {
   const body = await readBody(req);
-  const { input, model } = JSON.parse(body);
+  let parsed: { input?: unknown; model?: string };
+  try {
+    parsed = JSON.parse(body) as { input?: unknown; model?: string };
+  } catch {
+    sendJson(res, 400, { error: 'invalid JSON body' });
+    return;
+  }
+  const { input, model } = parsed;
   const provider = await getProviderAsync(cfg);
   const targetModel = model ?? 'nomic-embed-text';
-  const vecs = await provider.embed(targetModel, input);
+  const vecs = await provider.embed(targetModel, input as string | string[]);
   sendJson(res, 200, { embeddings: vecs, model: targetModel });
 }
 
@@ -207,7 +214,18 @@ async function handleGet(
     return true;
   }
   if (path.startsWith('/sessions/')) {
-    const s = loadSession(path.slice('/sessions/'.length));
+    let id: string;
+    try {
+      id = decodeURIComponent(path.slice('/sessions/'.length));
+    } catch {
+      sendJson(res, 400, { error: 'invalid session id' });
+      return true;
+    }
+    if (!isValidSessionId(id)) {
+      sendJson(res, 400, { error: 'invalid session id' });
+      return true;
+    }
+    const s = loadSession(id);
     if (!s) sendJson(res, 404, { error: 'session not found' });
     else sendJson(res, 200, s);
     return true;
