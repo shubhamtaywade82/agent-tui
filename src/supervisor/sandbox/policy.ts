@@ -20,7 +20,7 @@ const DEFAULT_ALLOWLIST = [
   /^sort(\s|$)/,
   /^uniq(\s|$)/,
   /^diff(\s|$)/,
-  /^git\s+(status|log|diff|show|branch| blame| stash list)/,
+  /^git\s+(status|log|diff|show|branch|blame|stash\s+list)(\s|$)/,
   /^pytest(\s|$)/,
   /^npm\s+(test|run\s+test|ci)/,
   /^node\s+--test(\s|$)/,
@@ -60,6 +60,40 @@ export interface PolicyDecision {
   matchedDeny?: string;
 }
 
+const UNQUOTED_SHELL_META = /[;|&`$()<>\n\r]/;
+
+/** Splits a command into argv without invoking a shell; returns null on metacharacters or unclosed quotes. */
+export function parseCommandArgv(command: string): string[] | null {
+  if (/[\n\r]/.test(command)) return null;
+  const argv: string[] = [];
+  let current = '';
+  let quote: '"' | "'" | null = null;
+  let started = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command.charAt(i);
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      else if (quote === '"' && (ch === '`' || command.startsWith('$(', i))) return null;
+      else current += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      started = true;
+    } else if (ch === ' ' || ch === '\t') {
+      if (started) argv.push(current);
+      current = '';
+      started = false;
+    } else if (UNQUOTED_SHELL_META.test(ch)) {
+      return null;
+    } else {
+      current += ch;
+      started = true;
+    }
+  }
+  if (quote !== null) return null;
+  if (started) argv.push(current);
+  return argv.length > 0 ? argv : null;
+}
+
 export class CommandPolicy {
   constructor(
     private readonly allowlist: RegExp[] = DEFAULT_ALLOWLIST,
@@ -85,6 +119,11 @@ export class CommandPolicy {
           reason: `denylist match: ${re.source.slice(0, 60)}`,
         };
       }
+    }
+
+    // Reject shell chaining, substitution, redirection, and malformed quoting before allowlist matching.
+    if (!parseCommandArgv(trimmed)) {
+      return { allowed: false, reason: 'shell metacharacters or malformed quotes not allowed' };
     }
 
     // Allowlist

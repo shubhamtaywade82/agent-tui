@@ -17,7 +17,7 @@
 import Docker from 'dockerode';
 import { supervisorConfig } from '../config.js';
 import { logger } from '../observability/logger.js';
-import { CommandPolicy } from './policy.js';
+import { CommandPolicy, parseCommandArgv } from './policy.js';
 
 export interface SandboxRequest {
   command: string;
@@ -36,6 +36,39 @@ export interface SandboxResult {
   durationMs: number;
   timedOut: boolean;
   containerId: string;
+}
+
+/** Hardened Docker HostConfig shared by SandboxExecutor and unit tests. */
+export function buildSandboxHostConfig(binds: string[]): Docker.HostConfig {
+  return {
+    AutoRemove: true,
+    NetworkMode: supervisorConfig.sandbox.network,
+    ReadonlyRootfs: true,
+    Memory: supervisorConfig.sandbox.memoryLimitMb * 1024 * 1024,
+    NanoCpus: Math.floor(supervisorConfig.sandbox.cpuLimit * 1e9),
+    PidsLimit: 128,
+    CapDrop: ['ALL'],
+    SecurityOpt: ['no-new-privileges'],
+    Binds: binds.length > 0 ? binds : undefined,
+    Tmpfs: { '/tmp': 'rw,size=64m,noexec,nosuid,nodev' },
+  };
+}
+
+function createBoundedCollector(maxBytes: number): {
+  write: (b: Buffer) => void;
+  text: () => string;
+} {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  return {
+    write: (b: Buffer) => {
+      if (total >= maxBytes) return;
+      const slice = b.length > maxBytes - total ? b.subarray(0, maxBytes - total) : b;
+      chunks.push(slice);
+      total += slice.length;
+    },
+    text: () => Buffer.concat(chunks).toString('utf8'),
+  };
 }
 
 export class SandboxExecutor {
@@ -58,13 +91,15 @@ export class SandboxExecutor {
 
     // Policy gate
     const decision = this.policy.evaluate(req.command);
-    if (!decision.allowed) {
-      logger.warn({ command: req.command, reason: decision.reason }, 'sandbox denied by policy');
+    const argv = decision.allowed ? parseCommandArgv(req.command.trim()) : null;
+    if (!decision.allowed || !argv) {
+      const reason = decision.reason ?? 'shell metacharacters or malformed quotes not allowed';
+      logger.warn({ command: req.command, reason }, 'sandbox denied by policy');
       return {
         ok: false,
         exitCode: null,
         stdout: '',
-        stderr: `Command denied by sandbox policy: ${decision.reason ?? 'unspecified'}`,
+        stderr: `Command denied by sandbox policy: ${reason}`,
         durationMs: 0,
         timedOut: false,
         containerId: 'policy-denied',
@@ -85,20 +120,13 @@ export class SandboxExecutor {
     const binds = (req.workspaceMounts ?? []).map(
       (m) => `${m.host}:${m.container}${m.readOnly ? ':ro' : ''}`,
     );
-    const hostConfig: Docker.HostConfig = {
-      AutoRemove: true,
-      NetworkMode: supervisorConfig.sandbox.network,
-      ReadonlyRootfs: true,
-      Memory: supervisorConfig.sandbox.memoryLimitMb * 1024 * 1024,
-      NanoCpus: Math.floor(supervisorConfig.sandbox.cpuLimit * 1e9),
-      Binds: binds.length > 0 ? binds : undefined,
-      Tmpfs: { '/tmp': 'rw,size=64m,exec' },
-    };
+    const hostConfig = buildSandboxHostConfig(binds);
 
     try {
       const container = await this.docker.createContainer({
         Image: image,
-        Cmd: ['sh', '-c', req.command],
+        Cmd: argv,
+        User: '65534:65534',
         WorkingDir: req.cwd ?? supervisorConfig.sandbox.workDir,
         Env: Object.entries(env.allowed).map(([k, v]) => `${k}=${v}`),
         HostConfig: hostConfig,
@@ -112,9 +140,10 @@ export class SandboxExecutor {
 
       // Race the container against a timeout
       const exec = this.collect(container, timeoutMs);
-      const timeout = new Promise<SandboxResult>((_resolve, reject) =>
-        setTimeout(() => reject(new Error('SANDBOX_TIMEOUT')), timeoutMs + 500),
-      );
+      let timeoutHandle: NodeJS.Timeout | undefined;
+      const timeout = new Promise<SandboxResult>((_resolve, reject) => {
+        timeoutHandle = setTimeout(() => reject(new Error('SANDBOX_TIMEOUT')), timeoutMs + 500);
+      });
 
       let result: SandboxResult;
       try {
@@ -135,6 +164,8 @@ export class SandboxExecutor {
           timedOut: true,
           containerId: container.id,
         };
+      } finally {
+        clearTimeout(timeoutHandle);
       }
 
       // Cache idempotent results
@@ -169,28 +200,20 @@ export class SandboxExecutor {
       stderr: true,
     });
 
-    const chunks: Buffer[] = [];
+    const stdoutBuf = createBoundedCollector(this.policy.maxOutputBytes);
+    const stderrBuf = createBoundedCollector(this.policy.maxOutputBytes);
     await new Promise<void>((resolve, reject) => {
-      container.modem.demuxStream(
-        stream,
-        {
-          write: (b: Buffer) => chunks.push(b),
-        },
-        {
-          write: (b: Buffer) => chunks.push(b),
-        },
-      );
+      container.modem.demuxStream(stream, stdoutBuf, stderrBuf);
       stream.on('end', resolve);
       stream.on('error', reject);
     });
 
     const exitData = await container.wait();
-    const stdout = Buffer.concat(chunks).toString('utf8');
     return {
       ok: exitData.StatusCode === 0,
       exitCode: exitData.StatusCode ?? null,
-      stdout: stdout.slice(0, this.policy.maxOutputBytes),
-      stderr: '',
+      stdout: stdoutBuf.text(),
+      stderr: stderrBuf.text(),
       durationMs: Date.now() - started,
       timedOut: false,
       containerId: container.id,
