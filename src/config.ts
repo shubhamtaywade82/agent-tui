@@ -91,7 +91,16 @@ export interface MediaConfig {
   transcriptionModel: string;
 }
 
+export type RuntimeMode = 'local' | 'nexum';
+export type SandboxMode = 'host' | 'docker';
+
 export interface AgentConfig {
+  runtime: {
+    mode: RuntimeMode;
+    nexumUrl: string;
+    nexumToken?: string;
+    sandbox: SandboxMode;
+  };
   provider: ProviderConfig;
   /** OpenAI media settings used by the image, vision, speech and transcription tools. */
   media: MediaConfig;
@@ -257,6 +266,12 @@ export function loadConfig(): AgentConfig {
   const sharedOpenAIKey = isOpenAIHost(openaiBaseUrl) && isOpenAIHost(mediaBaseUrl) ? env('OPENAI_API_KEY') : '';
 
   return {
+    runtime: {
+      mode: env('AGENT_RUNTIME', 'local').toLowerCase() === 'nexum' ? 'nexum' : 'local',
+      nexumUrl: env('NEXUM_BASE_URL', 'http://127.0.0.1:4100'),
+      nexumToken: env('NEXUM_API_TOKEN') || undefined,
+      sandbox: env('AGENT_SANDBOX', 'host').toLowerCase() === 'docker' ? 'docker' : 'host',
+    },
     provider: {
       active: env('AGENT_PROVIDER', 'ollama') as ProviderName,
       ollama: {
@@ -314,6 +329,21 @@ export function loadConfig(): AgentConfig {
     logFile: env('AGENT_LOG_FILE', '.agent/logs/agent.log'),
     sessionsDir: env('AGENT_SESSIONS_DIR', '.agent/sessions'),
   };
+}
+
+/** Validate runtime & provider settings at startup; returns actionable error strings. */
+export function validateConfig(cfg: AgentConfig): string[] {
+  const issues: string[] = [];
+  if (cfg.runtime.mode === 'nexum') {
+    try { new URL(cfg.runtime.nexumUrl); } catch { issues.push(`Invalid NEXUM_BASE_URL: ${cfg.runtime.nexumUrl}`); }
+    return issues;
+  }
+  if (!hasCredential(cfg.provider.active, cfg)) {
+    issues.push(`Missing API key for provider "${cfg.provider.active}"`);
+  }
+  if (cfg.maxIterations <= 0) issues.push(`AGENT_MAX_ITERATIONS must be > 0 (got ${cfg.maxIterations})`);
+  if (cfg.contextBudget <= 0) issues.push(`AGENT_CONTEXT_BUDGET must be > 0 (got ${cfg.contextBudget})`);
+  return issues;
 }
 
 /** Resolve and ensure a directory exists (sync, idempotent). */

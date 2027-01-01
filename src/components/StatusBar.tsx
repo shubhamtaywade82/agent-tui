@@ -4,6 +4,7 @@ import { ProgressBar } from './ui/progress-bar/index.js';
 import { StatusIndicator } from './ui/status-indicator/index.js';
 import { Gauge } from './ui/gauge/index.js';
 import { Divider } from './ui/divider/index.js';
+import { WorkersPanel } from './WorkersPanel.js';
 import { OllamaClient } from '@nemesis-oss/ollama-sdk';
 import type { ProviderName } from '../config.js';
 import { rawOpenCode, type LLMProvider } from '../providers.js';
@@ -24,11 +25,36 @@ interface StatusBarProps {
 
 const StatusBar: React.FC<StatusBarProps> = ({ client, provider, providerName = 'ollama', tokenCount, theme, width }) => {
   const [memoryUsage, setMemoryUsage] = useState(0);
-  const [quotaUsed] = useState(0);
+  const [quotaUsed, setQuotaUsed] = useState(0);
   const [loadedModels, setLoadedModels] = useState<LoadedModelInfo[]>([]);
+  const [ocWindows, setOcWindows] = useState<Array<{ key: string; summary: string }>>([]);
   const isRemote = providerName !== 'ollama';
   const oc = isRemote && providerName === 'opencode' ? rawOpenCode() : null;
   const pool = oc ? oc.poolStatus() : [];
+
+  useEffect(() => {
+    if (!oc) return;
+    let active = true;
+    const pollUsage = async () => {
+      try {
+        const snapshots = await oc.usage();
+        if (!active) return;
+        const rows = snapshots.map((s) => {
+          const u = s.usage?.usage;
+          if (!u) return { key: s.key, summary: s.error ? 'usage unavailable' : 'no data' };
+          return { key: s.key, summary: `5h:${u.rolling.percent}% wk:${u.weekly.percent}% mo:${u.monthly.percent}%` };
+        });
+        setOcWindows(rows);
+        const maxPct = Math.max(0, ...snapshots.map((s) => s.usage?.usage?.monthly.percent ?? 0));
+        setQuotaUsed(Math.min(100, maxPct));
+      } catch {
+        // Ignore transient usage poll error in UI.
+      }
+    };
+    void pollUsage();
+    const t = setInterval(pollUsage, 30_000);
+    return () => { active = false; clearInterval(t); };
+  }, [oc]);
 
   useEffect(() => {
     if (!client) return;
@@ -83,6 +109,9 @@ const StatusBar: React.FC<StatusBarProps> = ({ client, provider, providerName = 
         </Box>
       </Box>
 
+      <Divider title="Subagent Workers" width={width} theme={theme} />
+      <WorkersPanel width={width ?? 80} />
+
       <Divider width={width} theme={theme} />
 
       <Box flexDirection="row" justifyContent="space-between" alignItems="center" paddingX={1}>
@@ -105,14 +134,17 @@ const StatusBar: React.FC<StatusBarProps> = ({ client, provider, providerName = 
 
       <Box flexDirection="column" paddingX={1}>
         {oc ? (
-          pool.map((s) => (
-            <Box key={s.id} flexDirection="row" justifyContent="space-between">
-              <Text color="white">• {s.id}</Text>
-              <Text color={s.disabled ? 'red' : s.coolingDown ? 'yellow' : 'green'}>
-                {s.disabled ? 'disabled' : s.coolingDown ? 'cooldown' : `ready (in-flight: ${s.inFlight})`}
-              </Text>
-            </Box>
-          ))
+          pool.map((s) => {
+            const win = ocWindows.find((w) => w.key === s.id)?.summary;
+            return (
+              <Box key={s.id} flexDirection="row" justifyContent="space-between">
+                <Text color="white">• {s.id}{win ? `  (${win})` : ''}</Text>
+                <Text color={s.disabled ? 'red' : s.coolingDown ? 'yellow' : 'green'}>
+                  {s.disabled ? 'disabled' : s.coolingDown ? 'cooldown' : `ready (in-flight: ${s.inFlight})`}
+                </Text>
+              </Box>
+            );
+          })
         ) : loadedModels.length === 0 ? (
           <Text color="gray" dimColor>  {isRemote ? 'Remote provider — no local VRAM usage.' : 'No models currently resident in VRAM.'}</Text>
         ) : (
@@ -124,6 +156,9 @@ const StatusBar: React.FC<StatusBarProps> = ({ client, provider, providerName = 
           ))
         )}
       </Box>
+
+      <Divider title="Subagent Workers" width={width} theme={theme} />
+      <WorkersPanel width={width ?? 80} />
 
       <Divider width={width} theme={theme} />
 

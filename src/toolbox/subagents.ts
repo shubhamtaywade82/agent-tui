@@ -64,10 +64,48 @@ export async function runWithConcurrency<T, R>(
   return results;
 }
 
+export type SubagentStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+export interface ActiveWorkerSnapshot {
+  id: string;
+  sessionId: string;
+  model?: string;
+  status: SubagentStatus;
+  startedAt: number;
+  finishedAt?: number;
+  iterations?: number;
+  error?: string;
+}
+
+const MAX_RETAINED_WORKERS = 32;
+const activeWorkers = new Map<string, { snap: ActiveWorkerSnapshot; ac: AbortController }>();
+
+function pruneFinishedWorkers(): void {
+  if (activeWorkers.size <= MAX_RETAINED_WORKERS) return;
+  for (const [key, entry] of activeWorkers) {
+    if (activeWorkers.size <= MAX_RETAINED_WORKERS) break;
+    if (entry.snap.status !== 'running') activeWorkers.delete(key);
+  }
+}
+
+export function listActiveWorkers(): ActiveWorkerSnapshot[] {
+  return [...activeWorkers.values()].map((w) => ({ ...w.snap })).sort((a, b) => b.startedAt - a.startedAt);
+}
+
+export function cancelWorker(idOrSessionId: string): boolean {
+  const entry = activeWorkers.get(idOrSessionId)
+    ?? [...activeWorkers.values()].find((w) => w.snap.id === idOrSessionId && w.snap.status === 'running');
+  if (!entry || entry.snap.status !== 'running') return false;
+  entry.ac.abort(new Error('Cancelled by user'));
+  entry.snap.status = 'cancelled';
+  entry.snap.finishedAt = Date.now();
+  return true;
+}
+
 /** Execute subagent tasks in parallel with isolated sessions and depth gating. */
 export async function executeSubagents(
   tasks: readonly SubagentTaskInput[],
-  opts: { maxConcurrency?: number; depth?: number; runner?: SubagentRunner } = {},
+  opts: { maxConcurrency?: number; depth?: number; runner?: SubagentRunner; signal?: AbortSignal } = {},
 ): Promise<SubagentOutcome[]> {
   const depth = opts.depth ?? 0;
   if (depth >= MAX_SUBAGENT_DEPTH) {
@@ -79,6 +117,12 @@ export async function executeSubagents(
   return runWithConcurrency(tasks, limit, async (task, idx): Promise<SubagentOutcome> => {
     const id = task.id?.trim() || `sub-${idx + 1}`;
     const sessionId = `ses_sub_${randomUUID()}`;
+    const ac = new AbortController();
+    const onAbort = () => ac.abort(opts.signal?.reason);
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+    const snap: ActiveWorkerSnapshot = { id, sessionId, model: task.model, status: 'running', startedAt: Date.now() };
+    pruneFinishedWorkers();
+    activeWorkers.set(sessionId, { snap, ac });
     try {
       const res = await runner(task.prompt, {
         provider: task.provider,
@@ -87,15 +131,19 @@ export async function executeSubagents(
         sessionId,
         subagentDepth: depth + 1,
         noStream: true,
+        signal: ac.signal,
       });
-      return {
-        id,
-        status: 'ok',
-        content: truncateToolOutput(res.content, MAX_TASK_OUTPUT_CHARS),
-        iterations: res.iterations,
-      };
+      snap.status = 'completed';
+      snap.finishedAt = Date.now();
+      snap.iterations = res.iterations;
+      return { id, status: 'ok', content: truncateToolOutput(res.content, MAX_TASK_OUTPUT_CHARS), iterations: res.iterations };
     } catch (err) {
+      snap.status = ac.signal.aborted ? 'cancelled' : 'failed';
+      snap.finishedAt = Date.now();
+      snap.error = (err as Error).message;
       return { id, status: 'error', error: (err as Error).message };
+    } finally {
+      opts.signal?.removeEventListener('abort', onAbort);
     }
   });
 }

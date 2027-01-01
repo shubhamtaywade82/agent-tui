@@ -14,7 +14,7 @@ import { writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { log } from '../logger.js';
-import { resolvePath } from '../config.js';
+import { loadConfig, resolvePath } from '../config.js';
 import { runProcess, sandboxEnv, type ProcessOutcome } from './process.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -128,16 +128,24 @@ export const runShellTool = defineTool({
       log.warn('run_shell blocked', { reason: blocked, cmd: command.slice(0, 80) });
       return `Blocked by command policy (${blocked}).`;
     }
+    const cfg = loadConfig();
     const timeout = Math.min(timeoutMs ?? DEFAULT_TIMEOUT_MS, 120_000);
     const workDir = cwd ? resolvePath(cwd) : process.cwd();
-    log.info('run_shell', { cmd: command.slice(0, 80), cwd: workDir, timeout });
-    const r = await runProcess(command, [], {
-      cwd: workDir,
-      env: sandboxEnv(),
-      timeoutMs: timeout,
-      maxBufferBytes: 4 * 1024 * 1024,
-      shell: true,
-    });
+    log.info('run_shell', { cmd: command.slice(0, 80), cwd: workDir, timeout, sandbox: cfg.runtime.sandbox });
+    const r = cfg.runtime.sandbox === 'docker'
+      ? await runProcess('docker', [
+          'run', '--rm', '--network', 'none', '--memory', '512m', '--pids-limit', '64',
+          '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+          '-v', `${workDir}:/workspace`, '-w', '/workspace',
+          process.env.AGENT_SANDBOX_IMAGE || 'node:22-alpine', 'sh', '-c', command,
+        ], { cwd: workDir, env: sandboxEnv(), timeoutMs: timeout, maxBufferBytes: 4 * 1024 * 1024 })
+      : await runProcess(command, [], {
+          cwd: workDir,
+          env: sandboxEnv(),
+          timeoutMs: timeout,
+          maxBufferBytes: 4 * 1024 * 1024,
+          shell: true,
+        });
     if (r.exitCode === 0) return `Exit: 0\n${truncate(r.stdout)}`;
     return formatFailure(r, timeout);
   },

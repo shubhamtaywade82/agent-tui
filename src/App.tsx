@@ -20,6 +20,8 @@ import { readFileSync } from 'node:fs';
 import { closeMcpServers, loadAvailableSkills, loadUserConfig, saveUserConfig, findSkillFile } from './tools.js';
 import { isAutoMode } from './auto-mode.js';
 import { SupervisorPanel } from './components/SupervisorPanel.js';
+import { MissionBar } from './components/MissionBar.js';
+import { execFileSync } from 'node:child_process';
 
 export type ModalType = 'model' | 'clear' | 'skills' | null;
 
@@ -38,6 +40,9 @@ const App: React.FC = () => {
   useMouseTrackingShim();
   // Sync FS scan — must not run per render frame (it did before).
   const availableSkills = useMemo(() => loadAvailableSkills(), []);
+  const gitBranch = useMemo(() => {
+    try { return execFileSync('git', ['branch', '--show-current'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
+  }, []);
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     const saved = loadUserConfig();
     return saved.systemPrompt ? [{ role: 'system', content: saved.systemPrompt, timestamp: Date.now() }] : [];
@@ -154,6 +159,7 @@ const App: React.FC = () => {
       <Box flexDirection="row" gap={2} alignItems="center">
         <StatusIndicator status={isConnected ? 'online' : 'offline'} label={isConnected ? 'Online' : 'Offline'} theme={myTheme} />
         <Badge variant="success">MCP Active</Badge>
+        {gitBranch && <Badge variant="info">{gitBranch}</Badge>}
         <Box onClick={() => setActiveModal((prev) => (prev === 'skills' ? null : 'skills'))}>
           <Badge variant="info">{`📚 ${availableSkills.length} Skills`}</Badge>
         </Box>
@@ -237,7 +243,7 @@ const App: React.FC = () => {
                 <Box marginTop={1}>
                   <ClickableSelect
                     options={models.map((m) => ({
-                      label: `${m === selectedModel ? '● ' : '○ '}${m}`,
+                      label: m,
                       value: m,
                       icon: m === selectedModel ? '●' : '○',
                     }))}
@@ -293,7 +299,8 @@ const App: React.FC = () => {
           </Box>
         ) : (
           <>
-            <Box display={activeTab === 'chat' ? 'flex' : 'none'} width={columns}>
+            <Box display={activeTab === 'chat' ? 'flex' : 'none'} width={columns} flexDirection="column">
+              <MissionBar width={columns} />
               <Chat
                 client={client} provider={provider} providerName={providerName} messages={messages} onSendMessage={handleSendMessage} setMessages={setMessages}
                 models={models} isConnected={isConnected} theme={myTheme} isActive={activeTab === 'chat'}

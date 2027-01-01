@@ -11,9 +11,10 @@ import { createProviderFor, getProviderAsync, parseTextToolCalls, rawOllama, typ
 import { getToolRegistry, closeToolRegistry } from './toolbox/index.js';
 import { resetSkillLookupBudget } from './tools.js';
 import { withUntrustedContentRule } from './prompts.js';
-import { budgetMessages, resolveMessageTokenBudget, truncateToolOutput } from './utils/context.js';
+import { budgetMessagesWithReport, resolveMessageTokenBudget, truncateToolOutput, type CompactionReport } from './utils/context.js';
 import { ToolCallLedger } from './utils/tool-loop-guard.js';
 import { loadConfig, type AgentConfig, type ProviderName } from './config.js';
+import { redactText, redactValue } from './utils/redact.js';
 import {
   createOllamaRunRoutingState,
   maybeEscalateOllamaModel,
@@ -25,7 +26,8 @@ import { saveSession, appendToConversationLog } from './session.js';
 import { effectiveChoice, isDangerousTool } from './transcript/elicitation-policy.js';
 import type { ElicitationChoice } from './transcript/types.js';
 import { resolve } from 'node:path';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 
 export interface AgentRunOptions {
   /** Override the configured provider. */
@@ -48,7 +50,8 @@ export interface AgentRunOptions {
   onThinking?: (delta: string) => void;
   onToken?: (delta: string) => void;
   onToolCall?: (name: string, args: any) => void;
-  onToolResult?: (name: string, output: string, success: boolean) => void;
+  onToolResult?: (name: string, output: string, success: boolean, meta?: { durationMs: number; artifactPath?: string; truncated: boolean }) => void;
+  onCompaction?: (report: CompactionReport) => void;
   onAssistantMessage?: (msg: ChatMessage) => void;
   onModelRoute?: (model: string, reason: string) => void;
   onPhase?: (phase: 'thinking' | 'responding' | 'executing-tools' | 'done') => void;
@@ -102,6 +105,52 @@ function normalizeToolName(raw: string): string {
   return TOOL_NAME_ALIASES[stripped] ?? stripped;
 }
 
+const APPROVAL_TIMEOUT_MS = 5 * 60_000;
+const ARTIFACTS_DIR = '.agent/artifacts';
+const APPROVAL_AUDIT_LOG = '.agent/logs/approvals.jsonl';
+
+function persistArtifact(name: string, content: string): string | undefined {
+  if (content.length <= 3500) return undefined;
+  try {
+    const dir = resolve(process.cwd(), ARTIFACTS_DIR);
+    mkdirSync(dir, { recursive: true });
+    const file = `${Date.now().toString(36)}-${name.replace(/[^A-Za-z0-9_-]/g, '_')}-${randomUUID().slice(0, 6)}.txt`;
+    const full = resolve(dir, file);
+    writeFileSync(full, content, 'utf8');
+    return `${ARTIFACTS_DIR}/${file}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function recordApprovalAudit(entry: { tool: string; choice: ElicitationChoice; args: unknown; reason?: string }): void {
+  try {
+    const full = resolve(process.cwd(), APPROVAL_AUDIT_LOG);
+    mkdirSync(resolve(full, '..'), { recursive: true });
+    const record = { ts: new Date().toISOString(), tool: entry.tool, choice: entry.choice, reason: entry.reason, args: redactValue(entry.args) };
+    appendFileSync(full, `${JSON.stringify(record)}\n`, 'utf8');
+  } catch {
+    // Non-fatal audit failure; runtime decision still applies.
+  }
+}
+
+async function awaitApprovalWithTimeout(
+  fn: (name: string, args: unknown) => Promise<ElicitationChoice>,
+  name: string,
+  args: unknown,
+): Promise<{ choice: ElicitationChoice; reason?: string }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const decision = await Promise.race([
+      fn(name, args),
+      new Promise<ElicitationChoice>((resolve) => { timer = setTimeout(() => resolve('deny'), APPROVAL_TIMEOUT_MS); }),
+    ]);
+    return { choice: effectiveChoice(name, decision), reason: decision === 'deny' ? 'denied-or-timeout' : undefined };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /** Execute a batch of tool calls via the registry. */
 async function executeToolCalls(
   toolCalls: ToolCall[],
@@ -120,22 +169,24 @@ async function executeToolCalls(
     const blocked = ledger.beforeExecute(name, args);
     if (blocked) {
       if (opts.ollamaRouting) opts.ollamaRouting.loopBlocks += 1;
-      opts.onToolResult?.(name, blocked, false);
+      opts.onToolResult?.(name, blocked, false, { durationMs: 0, truncated: false });
       results.push({ role: 'tool', content: blocked, tool_call_id: tc.id });
       log.warn('Tool blocked (loop guard)', { name });
       continue;
     }
     if (opts.onApproveTool && isDangerousTool(name) && !sessionApproved.has(name)) {
-      const choice = effectiveChoice(name, await opts.onApproveTool(name, args));
+      const { choice, reason } = await awaitApprovalWithTimeout(opts.onApproveTool, name, args);
+      recordApprovalAudit({ tool: name, choice, args, reason });
       if (choice === 'deny') {
         const msg = `Tool ${name} denied by user.`;
-        opts.onToolResult?.(name, msg, false);
+        opts.onToolResult?.(name, msg, false, { durationMs: 0, truncated: false });
         results.push({ role: 'tool', content: msg, tool_call_id: tc.id });
         log.info('Tool denied by user', { name });
         continue;
       }
       if (choice === 'allow_session') sessionApproved.add(name);
     }
+    const started = Date.now();
     try {
       const execResults = await registry.executeToolCalls([{
         id: tc.id ?? name,
@@ -144,17 +195,22 @@ async function executeToolCalls(
       const res = execResults[0];
       const output = res?.outputString ?? (res?.success ? 'Success' : 'Execution error');
       const success = res?.success ?? false;
+      const durationMs = Date.now() - started;
+      const artifactPath = persistArtifact(name, output);
+      const truncated = output.length > 3500;
+      const suffix = artifactPath ? `\n[Full output saved to ${artifactPath}]` : '';
       ledger.afterExecute(name, args, output);
-      opts.onToolResult?.(name, truncateToolOutput(output, 3000), success);
+      opts.onToolResult?.(name, truncateToolOutput(output, 3000) + suffix, success, { durationMs, artifactPath, truncated });
       results.push({
         role: 'tool',
-        content: truncateToolOutput(output, 3500),
+        content: truncateToolOutput(output, 3500) + suffix,
         tool_call_id: tc.id,
       });
-      log.info('Tool executed', { name, success, outputLen: output.length });
+      log.info('Tool executed', { name, success, durationMs, outputLen: output.length, artifactPath });
     } catch (e: any) {
-      const msg = `Tool ${name} error: ${e.message}`;
-      opts.onToolResult?.(name, msg, false);
+      const durationMs = Date.now() - started;
+      const msg = redactText(`Tool ${name} error: ${e.message}`);
+      opts.onToolResult?.(name, msg, false, { durationMs, truncated: false });
       results.push({ role: 'tool', content: msg, tool_call_id: tc.id });
       log.warn('Tool failed', { name, error: e.message });
     }
@@ -262,7 +318,8 @@ export async function runAgent(
           opts.onModelRoute?.(mid.model, mid.reason);
         }
       }
-      const budgeted = budgetMessages(messages, tokenBudget, ledger.compactionNote());
+      const { messages: budgeted, report } = budgetMessagesWithReport(messages, tokenBudget, ledger.compactionNote());
+      if (report.droppedCount > 0) opts.onCompaction?.(report);
       opts.onPhase?.('thinking');
 
       const result = opts.noStream
@@ -312,10 +369,11 @@ export async function runAgent(
     if (!finalContent && messages.length > 2) {
       opts.onPhase?.('thinking');
       log.info('Synthesizing final response after max iterations', { iterations: maxIter });
+      const synthBudget = budgetMessagesWithReport([...messages, { role: 'user' as const, content: 'Provide a final comprehensive response.' }], tokenBudget, ledger.compactionNote());
       const synth = opts.noStream
-        ? await provider.chat({ model, messages: budgetMessages([...messages, { role: 'user', content: 'Provide a final comprehensive response.' }], tokenBudget, ledger.compactionNote()), think: false, signal: opts.signal, sessionId: opts.sessionId })
+        ? await provider.chat({ model, messages: synthBudget.messages, think: false, signal: opts.signal, sessionId: opts.sessionId })
         : await provider.chatStream(
-            { model, messages: budgetMessages([...messages, { role: 'user', content: 'Provide a final comprehensive response.' }], tokenBudget, ledger.compactionNote()), think: false, signal: opts.signal, sessionId: opts.sessionId },
+            { model, messages: synthBudget.messages, think: false, signal: opts.signal, sessionId: opts.sessionId },
             { onToken: (d) => { opts.onPhase?.('responding'); opts.onToken?.(d); } },
           );
       finalContent = synth.content;
@@ -348,7 +406,7 @@ export async function runAgent(
     log.error('Agent run failed', { error: msg, iterations: metrics.summary().iterations });
     if (/context|too long|exceed/i.test(msg) && messages.length > 4) {
       log.warn('Context overflow — compacting and retrying once');
-      const compacted = budgetMessages(messages.slice(-4), tokenBudget, ledger.compactionNote());
+      const compacted = budgetMessagesWithReport(messages.slice(-4), tokenBudget, ledger.compactionNote()).messages;
       return runAgent(userPrompt, compacted, { ...opts, maxIterations: Math.min(opts.maxIterations ?? maxIter, 3) });
     }
     throw err;

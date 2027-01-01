@@ -10,6 +10,8 @@ import { envList, loadConfig, isMcpEnabled } from './config.js';
 import { log } from './logger.js';
 import { runShellTool, runCodeTool } from './toolbox/code.js';
 import { renderUiTool, handleGenUiCommand } from './toolbox/genui.js';
+import { runVerification } from './toolbox/verify.js';
+import { runProcess, sandboxEnv } from './toolbox/process.js';
 
 export interface McpServerConfig {
   id: string; name: string; command?: string; args?: string[]; url?: string;
@@ -333,6 +335,8 @@ export const SLASH_COMMANDS: SlashCommandInfo[] = [
   { name: '/compact', desc: 'Summarize past conversation to save context' },
   { name: '/sessions', desc: 'List saved conversation sessions' },
   { name: '/resume', args: '[id]', desc: 'Resume the latest or specified saved session' },
+  { name: '/diff', desc: 'Show git status and diff stat for current workspace' },
+  { name: '/verify', desc: 'Run deterministic verification checks (typecheck, test)' },
   { name: '/save', args: '[file.md]', desc: 'Export chat transcript to disk' },
   { name: '/system', args: '[prompt]', desc: 'View or set system prompt' },
   { name: '/genui', args: '[template]', desc: 'Generate or preview a Termina GenUI component' },
@@ -407,6 +411,22 @@ export function dispatchSlashCommand(rawInput: string, ctx: CommandContext): boo
     case '/resume':
       if (ctx.resumeSession) ctx.resumeSession(arg || undefined);
       else ctx.showToast('Session resume unavailable in this mode', 'warning', 2500);
+      return true;
+    case '/diff':
+      void Promise.all([
+        runProcess('git', ['status', '--short'], { timeoutMs: 5000, maxBufferBytes: 128 * 1024, env: sandboxEnv() }),
+        runProcess('git', ['diff', '--stat'], { timeoutMs: 5000, maxBufferBytes: 128 * 1024, env: sandboxEnv() }),
+      ]).then(([st, df]) => {
+        const body = [st.stdout.trim() || '(clean working tree)', df.stdout.trim()].filter(Boolean).join('\n\n');
+        ctx.addSystemCard(`Git status & diff:\n${body}`);
+      }).catch((e) => ctx.showToast(`Diff failed: ${String(e)}`, 'error', 3000));
+      return true;
+    case '/verify':
+      ctx.showToast('Running verification checks...', 'info', 2000);
+      void runVerification().then((r) => {
+        const lines = r.checks.map((c) => `${c.passed ? 'PASS' : 'FAIL'} ${c.id} (${c.durationMs}ms): ${c.summary}`);
+        ctx.addSystemCard([`Verification: ${r.passed ? 'PASSED' : 'FAILED'}`, ...lines].join('\n'));
+      }).catch((e) => ctx.showToast(`Verify failed: ${String(e)}`, 'error', 3000));
       return true;
     case '/save': handleSaveCmd(ctx, arg); return true;
     case '/tools':

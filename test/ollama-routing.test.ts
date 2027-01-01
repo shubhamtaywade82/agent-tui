@@ -43,6 +43,7 @@ function mockOllamaCfg(overrides: Partial<AgentConfig['provider']['ollama']> = {
     ...overrides,
   };
   return {
+    runtime: { mode: 'local', nexumUrl: 'http://127.0.0.1:4100', sandbox: 'host' },
     provider: {
       active: 'ollama',
       ollama,

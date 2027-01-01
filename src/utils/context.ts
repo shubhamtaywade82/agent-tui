@@ -76,34 +76,45 @@ function extractTouchedFiles(msgs: readonly ContextMessage[]): string[] {
   return [...files].slice(0, 12);
 }
 
+export interface CompactionReport {
+  droppedCount: number;
+  keptCount: number;
+  goals: string[];
+  filesTouched: string[];
+  errors: string[];
+}
+
+function summarizeDropped(dropped: readonly ContextMessage[], keptCount: number): CompactionReport {
+  return {
+    droppedCount: dropped.length,
+    keptCount,
+    goals: dropped.filter((m) => m.role === 'user' && m.content?.trim()).slice(-3).map((m) => m.content.trim().slice(0, 140).replace(/\s+/g, ' ')),
+    filesTouched: extractTouchedFiles(dropped),
+    errors: dropped.filter((m) => m.role === 'tool' && /(error|refused|failed|denied)/i.test(m.content || '')).slice(-3).map((m) => (m.content || '').trim().slice(0, 120).replace(/\s+/g, ' ')),
+  };
+}
+
 /** Deterministic structured recap of messages evicted from the context window. */
 export function buildCompactionSummary(dropped: readonly ContextMessage[]): string {
   if (!dropped.length) return '';
-  const goals = dropped
-    .filter((m) => m.role === 'user' && m.content?.trim())
-    .slice(-3)
-    .map((m) => `- ${m.content.trim().slice(0, 140).replace(/\s+/g, ' ')}`);
-  const files = extractTouchedFiles(dropped);
-  const errors = dropped
-    .filter((m) => m.role === 'tool' && /(error|refused|failed|denied)/i.test(m.content || ''))
-    .slice(-3)
-    .map((m) => `- ${(m.content || '').trim().slice(0, 120).replace(/\s+/g, ' ')}`);
-  const sections: string[] = [`[Compacted session state: ${dropped.length} earlier messages]`];
-  if (goals.length) sections.push(`Goals:\n${goals.join('\n')}`);
-  if (files.length) sections.push(`Files touched: ${files.join(', ')}`);
-  if (errors.length) sections.push(`Recent errors:\n${errors.join('\n')}`);
+  const r = summarizeDropped(dropped, 0);
+  const sections: string[] = [`[Compacted session state: ${r.droppedCount} earlier messages]`];
+  if (r.goals.length) sections.push(`Goals:\n${r.goals.map((g) => `- ${g}`).join('\n')}`);
+  if (r.filesTouched.length) sections.push(`Files touched: ${r.filesTouched.join(', ')}`);
+  if (r.errors.length) sections.push(`Recent errors:\n${r.errors.map((e) => `- ${e}`).join('\n')}`);
   return sections.join('\n');
 }
 
-export function budgetMessages<T extends ContextMessage>(
+export function budgetMessagesWithReport<T extends ContextMessage>(
   messages: T[],
   maxTokens = 9000,
   compactionHint?: string | null,
-): T[] {
-  if (!messages.length) return [];
+): { messages: T[]; report: CompactionReport } {
+  const empty: CompactionReport = { droppedCount: 0, keptCount: 0, goals: [], filesTouched: [], errors: [] };
+  if (!messages.length) return { messages: [], report: empty };
   let systemMsg = messages.find((m) => m.role === 'system');
   const nonSystem = messages.filter((m) => m.role !== 'system');
-  if (!nonSystem.length) return systemMsg ? [systemMsg] : [];
+  if (!nonSystem.length) return { messages: systemMsg ? [systemMsg] : [], report: empty };
 
   const pruned: T[] = nonSystem.map((msg, idx) => {
     const isLatestTurn = idx >= nonSystem.length - 2;
@@ -121,13 +132,23 @@ export function budgetMessages<T extends ContextMessage>(
   }
 
   const windowed = startIdx > 0 ? pruned.slice(startIdx) : pruned;
+  const dropped = startIdx > 0 ? nonSystem.slice(0, startIdx) : [];
+  const report = summarizeDropped(dropped, windowed.length);
   if (startIdx > 0) {
-    const recap = [buildCompactionSummary(nonSystem.slice(0, startIdx)), compactionHint].filter(Boolean).join('\n\n');
+    const recap = [buildCompactionSummary(dropped), compactionHint].filter(Boolean).join('\n\n');
     if (recap) {
       systemMsg = systemMsg
         ? { ...systemMsg, content: `${systemMsg.content || ''}\n\n${recap}` }
         : ({ role: 'system', content: recap } as T);
     }
   }
-  return systemMsg ? [systemMsg, ...windowed] : windowed;
+  return { messages: systemMsg ? [systemMsg, ...windowed] : windowed, report };
+}
+
+export function budgetMessages<T extends ContextMessage>(
+  messages: T[],
+  maxTokens = 9000,
+  compactionHint?: string | null,
+): T[] {
+  return budgetMessagesWithReport(messages, maxTokens, compactionHint).messages;
 }

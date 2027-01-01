@@ -286,52 +286,70 @@ async function cmdModels(): Promise<number> {
   return 0;
 }
 
-async function cmdDoctor(): Promise<number> {
+async function cmdDoctor(jsonMode = false): Promise<number> {
   const cfg = loadConfig();
-  console.log('=== Agent TUI Doctor ===\n');
-  console.log(`Active provider: ${cfg.provider.active}`);
-  console.log(`Default model:   ${cfg.provider[cfg.provider.active].defaultModel}`);
-  if (cfg.provider.active === 'ollama') {
-    const o = cfg.provider.ollama;
-    console.log(`Ollama routing:  ${o.routingMode}`);
-    console.log(`Ollama endpoints: ${o.endpoints.map((e) => e.name).join(', ') || 'none'}`);
-    if (o.apiKey) console.log(`Ollama cloud:    ${o.cloudBaseUrl} (API key set)`);
-    if (o.cloudDefaultModel) console.log(`Cloud model:     ${o.cloudDefaultModel}`);
-    if (o.routerModel) console.log(`Router model:    ${o.routerModel} (${o.routerBackend})`);
-    console.log(`Mid-run escalate: ${o.escalateAfterTools} tools / ${o.escalateAfterIterations} iters`);
-  }
-  console.log(`Context budget:   ${cfg.contextBudget} tokens`);
-  console.log(`Max iterations:   ${cfg.maxIterations}`);
-  console.log(`Thinking:         ${cfg.thinking}`);
-  console.log(`Log level:        ${cfg.logLevel}`);
-  if (cfg.provider.active === 'ollama') {
-    const o = cfg.provider.ollama;
-    console.log(`Ollama routing:   ${o.routingMode}`);
-    console.log(`Ollama endpoints: ${o.endpoints.map((e) => e.name).join(', ')}`);
-    console.log(`Cloud API key:    ${o.apiKey ? 'set' : 'not set'}`);
-    if (o.cloudDefaultModel) console.log(`Cloud model:      ${o.cloudDefaultModel}`);
-  }
-  console.log('');
-
+  const { validateConfig } = await import('./config.js');
+  const issues = validateConfig(cfg);
+  const report: Record<string, unknown> = {
+    runtime: cfg.runtime.mode,
+    sandbox: cfg.runtime.sandbox,
+    provider: cfg.provider.active,
+    defaultModel: cfg.provider[cfg.provider.active].defaultModel,
+    toolsMode: Array.isArray(cfg.tools) ? cfg.tools : cfg.tools,
+    contextBudget: cfg.contextBudget,
+    maxIterations: cfg.maxIterations,
+    thinking: cfg.thinking,
+    configIssues: issues,
+  };
   try {
     const provider = await getProviderAsync(cfg);
-    console.log(`✓ Provider "${provider.name}" initialized`);
     const models = await provider.listModels();
-    console.log(`✓ ${models.length} models available: ${models.slice(0, 5).join(', ')}${models.length > 5 ? '...' : ''}`);
+    report.providerStatus = 'ok';
+    report.modelCount = models.length;
+    report.sampleModels = models.slice(0, 5);
     const oc = rawOpenCode();
     if (oc) {
       const free = await oc.listFreeModels();
-      console.log(`✓ OpenCode keys: ${oc.poolStatus().map((s) => `${s.id}(${s.disabled ? 'disabled' : s.coolingDown ? 'cooldown' : 'ready'})`).join(', ')}`);
-      console.log(`✓ OpenCode routing: ${cfg.provider.opencode.routingMode} | free models: ${free.length}`);
+      report.openCodeKeys = oc.poolStatus();
+      report.openCodeRouting = cfg.provider.opencode.routingMode;
+      report.openCodeFreeModelCount = free.length;
     }
-  } catch (e: any) { console.log(`✗ Provider failed: ${e.message}`); }
-
+  } catch (e: any) {
+    report.providerStatus = 'error';
+    report.providerError = e.message;
+  }
   try {
     const reg = await getToolRegistry(cfg);
-    const count = reg.definitions().length;
-    console.log(`✓ Tool registry: ${count} tools`);
-  } catch (e: any) { console.log(`✗ Tool registry failed: ${e.message}`); }
-  return 0;
+    report.toolCount = reg.definitions().length;
+  } catch (e: any) {
+    report.toolError = e.message;
+  }
+  if (jsonMode) {
+    console.log(JSON.stringify(report, null, 2));
+    return issues.length ? 1 : 0;
+  }
+  console.log('=== Agent TUI Doctor ===\n');
+  console.log(`Runtime:          ${report.runtime} (sandbox: ${report.sandbox})`);
+  console.log(`Active provider:  ${report.provider}`);
+  console.log(`Default model:    ${report.defaultModel}`);
+  console.log(`Toolset:          ${Array.isArray(report.toolsMode) ? report.toolsMode.join(',') : report.toolsMode}`);
+  console.log(`Context budget:   ${report.contextBudget} tokens`);
+  console.log(`Max iterations:   ${report.maxIterations}`);
+  if (issues.length) console.log(`⚠ Config issues:  ${issues.join('; ')}`);
+  console.log('');
+  if (report.providerStatus === 'ok') {
+    console.log(`✓ Provider "${report.provider}" initialized`);
+    console.log(`✓ ${report.modelCount} models available: ${(report.sampleModels as string[]).join(', ')}${Number(report.modelCount) > 5 ? '...' : ''}`);
+    if (Array.isArray(report.openCodeKeys)) {
+      console.log(`✓ OpenCode keys: ${(report.openCodeKeys as Array<{ id: string; disabled: boolean; coolingDown: boolean }>).map((s) => `${s.id}(${s.disabled ? 'disabled' : s.coolingDown ? 'cooldown' : 'ready'})`).join(', ')}`);
+      console.log(`✓ OpenCode routing: ${report.openCodeRouting} | free models: ${report.openCodeFreeModelCount}`);
+    }
+  } else {
+    console.log(`✗ Provider failed: ${report.providerError}`);
+  }
+  if (report.toolCount !== undefined) console.log(`✓ Tool registry: ${report.toolCount} tools`);
+  else console.log(`✗ Tool registry failed: ${report.toolError}`);
+  return issues.length ? 1 : 0;
 }
 
 /** Clone all engineering skill packs (ruby, react, node) into .agent/skills/. */
@@ -579,7 +597,7 @@ export async function runCli(argv: string[]): Promise<number> {
       case 'sessions': exit = await cmdSessions(positional); break;
       case 'tools': exit = await cmdTools(positional); break;
       case 'models': exit = await cmdModels(); break;
-      case 'doctor': exit = await cmdDoctor(); break;
+      case 'doctor': exit = await cmdDoctor(Boolean(flags.json)); break;
       case 'bootstrap': exit = await cmdBootstrap(); break;
       case 'supervisor': exit = await cmdSupervisor(positional); break;
       case 'serve': {

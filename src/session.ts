@@ -20,6 +20,7 @@ export interface SessionMeta {
   provider: string;
   model: string;
   messageCount: number;
+  archived?: boolean;
 }
 
 export interface Session extends SessionMeta {
@@ -99,17 +100,50 @@ export function deleteSession(id: string): boolean {
   try { renameSync(file, `${file}.deleted`); return true; } catch { return false; }
 }
 
+/** Archive or unarchive a session without losing history. */
+export function archiveSession(id: string, archived = true): boolean {
+  const s = loadSession(id);
+  if (!s) return false;
+  s.archived = archived;
+  s.updatedAt = Date.now();
+  writeFileSync(sessionPath(id), JSON.stringify(s, null, 2), 'utf8');
+  return true;
+}
+
+/** Fork a session into a new independent branch preserving all messages. */
+export function forkSession(id: string, title?: string): Session | null {
+  const src = loadSession(id);
+  if (!src) return null;
+  return saveSession(src.messages, {
+    title: title ?? `${src.title} (fork)`,
+    provider: src.provider,
+    model: src.model,
+  });
+}
+
+/** Search sessions by title or message content (case-insensitive). */
+export function searchSessions(query: string, includeArchived = false): SessionMeta[] {
+  const needle = query.trim().toLowerCase();
+  return listSessions(includeArchived).filter((meta) => {
+    if (!needle) return true;
+    if (meta.title.toLowerCase().includes(needle) || meta.id.toLowerCase().includes(needle)) return true;
+    const full = loadSession(meta.id);
+    return Boolean(full?.messages.some((m) => (m.content || '').toLowerCase().includes(needle)));
+  });
+}
+
 /** List all saved sessions (metadata only, newest first). */
-export function listSessions(): SessionMeta[] {
+export function listSessions(includeArchived = false): SessionMeta[] {
   const dir = sessionsDir();
   const metas: SessionMeta[] = [];
   for (const f of readdirSync(dir)) {
     if (!f.endsWith('.json') || f.endsWith('.deleted')) continue;
     try {
       const s = JSON.parse(readFileSync(resolve(dir, f), 'utf8')) as Session;
+      if (!includeArchived && s.archived) continue;
       metas.push({
         id: s.id, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt,
-        provider: s.provider, model: s.model, messageCount: s.messageCount,
+        provider: s.provider, model: s.model, messageCount: s.messageCount, archived: s.archived,
       });
     } catch (err) {
       log.warn('skipping unreadable session file', { file: f, error: (err as Error).message });

@@ -17,6 +17,7 @@ import { ragTools } from './embeddings.js';
 import { fileTools } from './files.js';
 import { codingTools } from './coding.js';
 import { subagentTools } from './subagents.js';
+import { verifyTools } from './verify.js';
 import { calculator, listSkillsTool, readSkillTool, MCP_SERVERS, registerMcp, connectMcpServer, closeMcpServers } from '../tools.js';
 
 export { closeMcpServers };
@@ -49,7 +50,7 @@ export const safeCalculator = defineTool({
 
 export const CORE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'read_files', 'edit_file', 'write_file', 'grep', 'glob', 'list_tree',
-  'delete_path', 'run_shell', 'run_code', 'run_subagents',
+  'delete_path', 'run_shell', 'run_code', 'run_subagents', 'run_verification',
   'calculator', 'list_skills', 'read_skill',
 ]);
 
@@ -65,6 +66,7 @@ export const allLocalTools = [
   ...fileTools,
   ...codingTools,
   ...subagentTools,
+  ...verifyTools,
 ];
 
 const activeMcpClients: any[] = [];
@@ -90,7 +92,9 @@ export async function getToolRegistry(cfg?: AgentConfig): Promise<ToolRegistry> 
     });
     log.info('Local tools loaded', { count: localTools.length, names: localTools.map((t) => t.name).join(',') });
 
-    const mcpServers = MCP_SERVERS.filter((s) => s.enabled && isMcpEnabled(s.id, c));
+    // Skip eager MCP server spawning in core mode unless explicitly opted in.
+    const skipMcp = c.tools === 'core' && process.env.AGENT_MCP_EAGER !== '1' && c.mcp === 'all';
+    const mcpServers = skipMcp ? [] : MCP_SERVERS.filter((s) => s.enabled && isMcpEnabled(s.id, c));
     await Promise.allSettled(mcpServers.map(async (serverCfg) => {
       const client = await connectMcpServer(serverCfg);
       if (!client) { log.warn('MCP server failed to connect', { id: serverCfg.id }); return; }
