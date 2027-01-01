@@ -5,6 +5,8 @@ import { StatusIndicator } from './ui/status-indicator/index.js';
 import { Gauge } from './ui/gauge/index.js';
 import { Divider } from './ui/divider/index.js';
 import { OllamaClient } from '@nemesis-oss/ollama-sdk';
+import type { ProviderName } from '../config.js';
+import { rawOpenCode, type LLMProvider } from '../providers.js';
 
 interface LoadedModelInfo {
   name: string;
@@ -13,15 +15,20 @@ interface LoadedModelInfo {
 
 interface StatusBarProps {
   client: OllamaClient | null;
+  provider?: LLMProvider | null;
+  providerName?: ProviderName;
   tokenCount: number;
   theme?: any;
   width?: number;
 }
 
-const StatusBar: React.FC<StatusBarProps> = ({ client, tokenCount, theme, width }) => {
+const StatusBar: React.FC<StatusBarProps> = ({ client, provider, providerName = 'ollama', tokenCount, theme, width }) => {
   const [memoryUsage, setMemoryUsage] = useState(0);
   const [quotaUsed] = useState(0);
   const [loadedModels, setLoadedModels] = useState<LoadedModelInfo[]>([]);
+  const isRemote = providerName !== 'ollama';
+  const oc = isRemote && providerName === 'opencode' ? rawOpenCode() : null;
+  const pool = oc ? oc.poolStatus() : [];
 
   useEffect(() => {
     if (!client) return;
@@ -54,11 +61,11 @@ const StatusBar: React.FC<StatusBarProps> = ({ client, tokenCount, theme, width 
       <Box flexDirection="row" justifyContent="space-between" alignItems="center" paddingX={1}>
         <Box flexDirection="row" gap={1} alignItems="center">
           <Text bold color={theme?.colors?.primary ?? 'cyan'}>
-            Ollama Node:
+            {isRemote ? `Provider (${providerName}):` : 'Ollama Node:'}
           </Text>
           <StatusIndicator
-            status={client ? 'online' : 'offline'}
-            label={client ? 'Connected' : 'Disconnected'}
+            status={client || provider ? 'online' : 'offline'}
+            label={client || provider ? 'Connected' : 'Disconnected'}
             theme={theme}
           />
         </Box>
@@ -94,11 +101,20 @@ const StatusBar: React.FC<StatusBarProps> = ({ client, tokenCount, theme, width 
         />
       </Box>
 
-      <Divider title="Loaded Models in VRAM" width={width} theme={theme} />
+      <Divider title={oc ? 'OpenCode API Key Pool' : 'Loaded Models in VRAM'} width={width} theme={theme} />
 
       <Box flexDirection="column" paddingX={1}>
-        {loadedModels.length === 0 ? (
-          <Text color="gray" dimColor>  No models currently resident in VRAM.</Text>
+        {oc ? (
+          pool.map((s) => (
+            <Box key={s.id} flexDirection="row" justifyContent="space-between">
+              <Text color="white">• {s.id}</Text>
+              <Text color={s.disabled ? 'red' : s.coolingDown ? 'yellow' : 'green'}>
+                {s.disabled ? 'disabled' : s.coolingDown ? 'cooldown' : `ready (in-flight: ${s.inFlight})`}
+              </Text>
+            </Box>
+          ))
+        ) : loadedModels.length === 0 ? (
+          <Text color="gray" dimColor>  {isRemote ? 'Remote provider — no local VRAM usage.' : 'No models currently resident in VRAM.'}</Text>
         ) : (
           loadedModels.map((m, idx) => (
             <Box key={idx} flexDirection="row" justifyContent="space-between">

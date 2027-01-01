@@ -10,7 +10,8 @@ import { GENUI_SYSTEM_INSTRUCTIONS } from '../toolbox/genui.js';
 import { defaultChatSystemPrompt, withUntrustedContentRule } from '../prompts.js';
 import { budgetMessages, resolveMessageTokenBudget } from '../utils/context.js';
 import { ToolCallLedger } from '../utils/tool-loop-guard.js';
-import { loadConfig } from '../config.js';
+import { loadConfig, type ProviderName } from '../config.js';
+import type { LLMProvider } from '../providers.js';
 import { log } from '../logger.js';
 import {
   createOllamaRunRoutingState,
@@ -35,7 +36,7 @@ export type { PendingContinuation } from './chat/continuation.js';
 
 
 interface ChatProps {
-  client: OllamaClient | null; messages: ChatMessage[]; theme?: any; isActive?: boolean;
+  client: OllamaClient | null; provider?: LLMProvider | null; providerName?: ProviderName; messages: ChatMessage[]; theme?: any; isActive?: boolean;
   onSendMessage: (u?: string, a?: string, t?: string, x?: Partial<ChatMessage>) => void; setMessages?: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   models?: string[]; isConnected?: boolean; columns?: number; rows?: number; selectedModel?: string; onSelectModel?: (m: string) => void;
   isSelectingModel?: boolean; onOpenModal?: (m: 'model' | 'clear' | 'skills') => void;
@@ -44,7 +45,7 @@ interface ChatProps {
 }
 
 const Chat: React.FC<ChatProps> = ({
-  client, messages, onSendMessage, setMessages, models = [], theme, isActive = true,
+  client, provider, providerName = 'ollama', messages, onSendMessage, setMessages, models = [], theme, isActive = true,
   columns: propCols, rows: propRows, selectedModel: propModel, isSelectingModel = false, onSelectModel, onOpenModal,
   autoMode = false,
 }) => {
@@ -240,6 +241,7 @@ const Chat: React.FC<ChatProps> = ({
 
   const pickModelForRun = async (prompt: string, toolCount = 0): Promise<string> => {
     const cfg = loadConfig();
+    if (providerName !== 'ollama') return selectedModel;
     const explicitModel = cfg.provider.ollama.routingMode === 'auto' ? undefined : selectedModel;
     const routerGenerate =
       client && cfg.provider.ollama.routerModel
@@ -270,6 +272,10 @@ const Chat: React.FC<ChatProps> = ({
     // Transcript view mode routes through the new contract (step 5 batch 2).
     // The existing 'stream' / 'accordion' modes keep using runAgentLoop.
     if (viewMode === 'transcript') {
+      if (!client) {
+        show(`Transcript view requires Ollama; press Ctrl+A to use Stream/Accordion with ${providerName}`, 'warning', 4000);
+        return;
+      }
       await runTranscriptPrompt(text);
       return;
     }
@@ -703,14 +709,45 @@ const Chat: React.FC<ChatProps> = ({
     const ac = new AbortController();
     chatAbortRef.current = ac;
     const activeModel = runModelRef.current || selectedModel;
-    const stream = await client!.chatStream({
-      model: activeModel, messages: prepareMessages(chatHistory, currentSkill, tokenBudget, ledger?.compactionNote()),
-      think: 'high', tools, options: { temperature: 0.7, num_ctx: cfg.numCtx }, timeoutMs: 120000, signal: ac.signal,
-    });
-    const { thinking, content } = await consumeStream(stream, (d) => bufferStreamDelta('thinking', d), (d) => bufferStreamDelta('content', d));
-    flushStreamBuffer();
-    const final = await stream.finalResult;
-    let toolCalls = final.message?.tool_calls; let rawContent = final.message?.content || content;
+    const prepared = prepareMessages(chatHistory, currentSkill, tokenBudget, ledger?.compactionNote());
+    let thinking = '';
+    let rawContent = '';
+    let toolCalls: readonly any[] | undefined;
+    if (provider && providerName !== 'ollama') {
+      const streamed = await provider.chatStream(
+        {
+          model: activeModel,
+          messages: prepared as any,
+          tools,
+          think: cfg.thinking,
+          temperature: cfg.temperature,
+          timeoutMs: 120000,
+          signal: ac.signal,
+        },
+        {
+          onThinking: (d) => bufferStreamDelta('thinking', d),
+          onToken: (d) => bufferStreamDelta('content', d),
+        },
+      );
+      flushStreamBuffer();
+      thinking = streamed.thinking ?? '';
+      rawContent = streamed.content ?? '';
+      toolCalls = streamed.tool_calls;
+      if (streamed.model && streamed.model !== activeModel && activeModel === 'auto') {
+        show(`Routed to ${streamed.model} (${providerName})`, 'info', 2500);
+      }
+    } else {
+      const stream = await client!.chatStream({
+        model: activeModel, messages: prepared,
+        think: 'high', tools, options: { temperature: 0.7, num_ctx: cfg.numCtx }, timeoutMs: 120000, signal: ac.signal,
+      });
+      const consumed = await consumeStream(stream, (d) => bufferStreamDelta('thinking', d), (d) => bufferStreamDelta('content', d));
+      flushStreamBuffer();
+      const final = await stream.finalResult;
+      thinking = consumed.thinking;
+      toolCalls = final.message?.tool_calls;
+      rawContent = final.message?.content || consumed.content;
+    }
     if ((!toolCalls || !toolCalls.length) && rawContent) {
       const parsed = parseTextToolCalls(rawContent);
       if (parsed.length) { toolCalls = parsed; rawContent = rawContent.replace(/<function[\s\S]*?<\/function>|<tool_call>[\s\S]*?<\/tool_call>/g, '').trim(); }
@@ -761,7 +798,7 @@ const Chat: React.FC<ChatProps> = ({
           for (let turn = 0; turn < maxTurns; turn++) {
             if (userCancelledRef.current) { userCancelledRef.current = false; return; }
             const rs = routingStateRef.current;
-            if (rs) {
+            if (rs && providerName === 'ollama') {
               rs.iterations += 1;
               const explicitModel = cfg.provider.ollama.routingMode === 'auto' ? undefined : selectedModel;
               const mid = maybeEscalateOllamaModel(cfg, rs, runModelRef.current || selectedModel, explicitModel);
@@ -988,7 +1025,10 @@ const Chat: React.FC<ChatProps> = ({
           <Box height={chatHeight} width="100%" flexDirection="column" alignItems="center" justifyContent="center">
             <Box borderStyle="round" borderColor="cyan" paddingX={2} flexDirection="column" alignItems="center" width={Math.min(74, columns - 4)}>
               <Box flexDirection="row" gap={1}><Text bold color="cyan">⚡ AGENTIC HARNESS</Text><Text color="gray">│ <Text color="white" bold>Autonomous Agent Cockpit</Text></Text></Box>
-              <Text color="gray">Model: <Text color="cyan" bold>{selectedModel}</Text> • <Text color="green">● MCP Active</Text></Text>
+              <Text color="gray">
+                {providerName !== 'ollama' ? <>Provider: <Text color="cyan" bold>{providerName}</Text> • </> : null}
+                Model: <Text color="cyan" bold>{selectedModel}</Text> • <Text color="green">● MCP Active</Text>
+              </Text>
               <Text color="gray"><Text color="yellow">❯ </Text>Type prompt to reason & tools • <Text color="cyan">/model</Text> switch • <Text color="cyan">/skills</Text> load</Text>
               {autoMode && <Text color="green">Auto mode — continues through plan steps without Y/N prompts</Text>}
               <Text color="gray" dimColor>[Tab Autocomplete • Ctrl+O Model • Ctrl+T View • Ctrl+A: Stream/Accordion/Transcript]</Text>

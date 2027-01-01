@@ -46,9 +46,9 @@ const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>('chat');
   const [activeModal, setActiveModal] = useState<ModalType>(null);
 
-  const { client, models, isLoading } = useOllama();
+  const { client, provider, providerName, models, defaultModel, error, isLoading } = useOllama();
   const { columns, rows } = useWindowSize();
-  const [selectedModel, setSelectedModel] = useState<string>(() => loadUserConfig().model || '');
+  const [selectedModel, setSelectedModel] = useState<string>(() => (providerName === 'ollama' ? loadUserConfig().model || '' : defaultModel));
 
   // Keyboard navigation for the model selector modal — only active when
   // the model modal is open. Up/Down moves the highlight, Enter selects,
@@ -67,18 +67,19 @@ const App: React.FC = () => {
   });
 
   useEffect(() => {
-    if (client) setIsConnected(true);
+    if (client || provider) setIsConnected(true);
     return () => { closeMcpServers().catch(() => undefined); };
-  }, [client]);
+  }, [client, provider]);
 
   useEffect(() => {
     if (models.length > 0 && (!selectedModel || !models.includes(selectedModel))) {
-      const saved = loadUserConfig().model;
-      const initial = saved && models.includes(saved) ? saved : models[0]!;
+      const saved = providerName === 'ollama' ? loadUserConfig().model : undefined;
+      const initial = saved && models.includes(saved)
+        ? saved
+        : (models.includes(defaultModel) ? defaultModel : models[0]!);
       setSelectedModel(initial);
-      saveUserConfig({ model: initial });
     }
-  }, [models, selectedModel]);
+  }, [models, selectedModel, providerName, defaultModel]);
 
   useInput((input, key) => {
     if (activeModal && key.escape) { setActiveModal(null); return; }
@@ -166,7 +167,8 @@ const App: React.FC = () => {
           }}
         >
           <Text bold color={activeModal === 'model' ? (myTheme.colors.focus ?? 'green') : 'cyan'}>
-            Model: <Text color="white">{selectedModel || 'none'}</Text>
+            {providerName !== 'ollama' ? `${providerName}: ` : 'Model: '}
+            <Text color="white">{selectedModel || 'none'}</Text>
           </Text>
           <Badge variant="info">{String(models.length || 0)}</Badge>
         </Box>
@@ -198,7 +200,7 @@ const App: React.FC = () => {
           <Box marginTop={1} paddingX={1} width={columns}>
             <StatusIndicator
               status="loading"
-              label="Initializing Ollama client..."
+              label={`Initializing ${providerName} provider...`}
               theme={myTheme}
             />
           </Box>
@@ -214,6 +216,12 @@ const App: React.FC = () => {
         {renderStatusLine()}
         <Divider width={columns} theme={myTheme} style={activeModal ? 'bold' : 'single'} />
 
+        {error && (
+          <Box paddingX={1} width={columns}>
+            <Text color="red">Provider error ({providerName}): {error}</Text>
+          </Box>
+        )}
+
         {activeModal ? (
           <Box
             height={rows - 4}
@@ -224,7 +232,7 @@ const App: React.FC = () => {
           >
             {activeModal === 'model' && (
               <Box flexDirection="column" borderStyle="round" borderColor={myTheme.colors.primary} paddingX={2} paddingY={1} width={Math.min(64, columns - 4)}>
-                <Text bold color={myTheme.colors.primary}>Select Ollama Model</Text>
+                <Text bold color={myTheme.colors.primary}>Select {providerName} Model</Text>
                 <Text color="gray" dimColor>Current: {selectedModel || 'none'}</Text>
                 <Box marginTop={1}>
                   <ClickableSelect
@@ -237,7 +245,7 @@ const App: React.FC = () => {
                     onActiveChange={modelNav.setActiveIndex}
                     onSelect={(value) => {
                       setSelectedModel(value);
-                      saveUserConfig({ model: value });
+                      if (providerName === 'ollama') saveUserConfig({ model: value });
                       setActiveModal(null);
                     }}
                     visibleOptionCount={6}
@@ -287,15 +295,15 @@ const App: React.FC = () => {
           <>
             <Box display={activeTab === 'chat' ? 'flex' : 'none'} width={columns}>
               <Chat
-                client={client} messages={messages} onSendMessage={handleSendMessage} setMessages={setMessages}
+                client={client} provider={provider} providerName={providerName} messages={messages} onSendMessage={handleSendMessage} setMessages={setMessages}
                 models={models} isConnected={isConnected} theme={myTheme} isActive={activeTab === 'chat'}
-                columns={columns} rows={rows} selectedModel={selectedModel} onSelectModel={(m) => { setSelectedModel(m); saveUserConfig({ model: m }); }}
+                columns={columns} rows={rows} selectedModel={selectedModel} onSelectModel={(m) => { setSelectedModel(m); if (providerName === 'ollama') saveUserConfig({ model: m }); }}
                 isSelectingModel={Boolean(activeModal)} onOpenModal={(m) => setActiveModal(m)}
                 autoMode={autoMode}
               />
             </Box>
             <Box display={activeTab === 'system' ? 'flex' : 'none'} width={columns} flexDirection="column">
-              <StatusBar client={client} tokenCount={calculateTokenCount()} theme={myTheme} width={columns} />
+              <StatusBar client={client} provider={provider} providerName={providerName} tokenCount={calculateTokenCount()} theme={myTheme} width={columns} />
             </Box>
             <Box display={activeTab === 'genui' ? 'flex' : 'none'} width={columns} flexDirection="column">
               <GenUIPanel width={columns} height={Math.max(6, rows - 4)} theme={myTheme} isActive={activeTab === 'genui'} />

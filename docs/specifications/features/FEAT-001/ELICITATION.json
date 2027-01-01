@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "featureId": "FEAT-001",
+  "answers": [
+    {
+      "questionId": "data-sensitivity",
+      "value": "internal",
+      "source": "user",
+      "answeredAt": "2027-01-01T06:21:33.472Z"
+    },
+    {
+      "questionId": "auth-change",
+      "value": "no",
+      "source": "user",
+      "answeredAt": "2027-01-01T06:21:33.472Z"
+    },
+    {
+      "questionId": "production-impact",
+      "value": "no",
+      "source": "user",
+      "answeredAt": "2027-01-01T06:21:33.472Z"
+    },
+    {
+      "questionId": "schema-change",
+      "value": "none",
+      "source": "user",
+      "answeredAt": "2027-01-01T06:21:33.472Z"
+    },
+    {
+      "questionId": "node-framework",
+      "value": "none",
+      "source": "user",
+      "answeredAt": "2027-01-01T06:21:33.472Z"
+    }
+  ]
+}
