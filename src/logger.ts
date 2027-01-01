@@ -22,7 +22,12 @@ const LEVEL_ORDER: Record<LogLevel, number> = {
 
 let _level: LogLevel = 'info';
 let _file = '';
+let _console = true;
 let writeFailureReported = false;
+
+export function setConsoleLogging(enabled: boolean): void {
+  _console = enabled;
+}
 
 export function initLogger(level?: LogLevel, file?: string): void {
   const cfg = loadConfig();
@@ -52,6 +57,7 @@ function write(level: LogLevel, rawMsg: string, rawCtx: Record<string, unknown>)
         }
       }
     }
+    if (!_console) return;
     // Pretty console
     const color = level === 'error' ? '\x1b[31m'
       : level === 'warn' ? '\x1b[33m'

@@ -890,7 +890,7 @@ const Chat: React.FC<ChatProps> = ({
 
   const handleSendMessage = async (message: string) => {
     const trimmed = message.trim();
-    if (!trimmed || !client || phase !== 'idle') return;
+    if (!trimmed || (!client && !provider) || phase !== 'idle') return;
     if (pendingContinuation) setPendingContinuation(null);
     abortRef.current?.abort(); setGhostText('');
     const saveEntry = (t: string) => {

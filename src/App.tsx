@@ -190,14 +190,14 @@ const App: React.FC = () => {
   if (isLoading) {
     return (
       <ThemeProvider theme={defaultTheme}>
-        <Box flexDirection="column" width={columns}>
+        <Box flexDirection="column" width={columns} height={rows}>
           <Box paddingX={1} flexDirection="row" justifyContent="space-between" alignItems="center" width={columns}>
             <Text bold color={myTheme.colors.primary}>
               ⚡ Agentic TUI <Text color="gray" dimColor>v1.0.0</Text>
             </Text>
           </Box>
           <Divider width={columns} theme={myTheme} />
-          <Box marginTop={1} paddingX={1} width={columns}>
+          <Box flexGrow={1} alignItems="center" justifyContent="center" width={columns}>
             <StatusIndicator
               status="loading"
               label={`Initializing ${providerName} provider...`}
