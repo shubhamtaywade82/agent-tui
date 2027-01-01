@@ -10,6 +10,10 @@ const TEXT_PATTERNS: Array<[RegExp, string]> = [
   [/\bsk-ant-[A-Za-z0-9_-]{20,}/g, '***'],
   [/\bsk-[A-Za-z0-9_-]{20,}/g, '***'],
   [/\boc_sk_[A-Za-z0-9_-]{8,}/g, '***'],
+  // JWTs (three base64url segments).
+  [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '***'],
+  // PEM private keys.
+  [/-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/g, '***'],
   // Authorization headers and bearer tokens, in any casing.
   [/(authorization:\s*(?:bearer|basic)\s+)\S+/gi, '$1***'],
   [/(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1***'],
@@ -21,7 +25,7 @@ const TEXT_PATTERNS: Array<[RegExp, string]> = [
 ];
 
 /** Keys whose values are secrets. Matches apiKey, accessKey, githubToken and token, not inputTokens. */
-const SENSITIVE_KEY = /api[_-]?key|access[_-]?key|secret|passw|authoriz|credential|cookie|token$/i;
+const SENSITIVE_KEY = /api[_-]?key|access[_-]?key|secret|passw|authoriz|credential|cookie|token$|jwt|bearer|private[_-]?key/i;
 
 export function redactText(s: string): string {
   let out = s;

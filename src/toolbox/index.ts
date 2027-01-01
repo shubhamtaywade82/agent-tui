@@ -6,8 +6,7 @@
  * Honors the AGENT_TOOLS / AGENT_MCP config: 'all' enables everything,
  * a list filters to named tools. MCP servers can be 'all' | 'none' | list.
  */
-import { ToolRegistry, defineTool } from '@nemesis-oss/ollama-sdk';
-import { z } from 'zod';
+import { ToolRegistry } from '@nemesis-oss/ollama-sdk';
 import { loadConfig, isMcpEnabled, type AgentConfig } from '../config.js';
 import { log } from '../logger.js';
 import { mediaTools } from './media.js';
@@ -22,31 +21,8 @@ import { calculator, listSkillsTool, readSkillTool, MCP_SERVERS, registerMcp, co
 
 export { closeMcpServers };
 
-/** Safe calculator — replaces the eval-based one with a real expression parser. */
-export const safeCalculator = defineTool({
-  name: 'calculator',
-  description: 'Calculate a mathematical expression such as 25 * 38 or sqrt(144) + 10. Supports + - * / % ** and parentheses, plus sqrt/abs/sin/cos/log.',
-  schema: z.object({ expression: z.string().describe('Mathematical expression, e.g. (2 + 3) * 4') }),
-  execute: async ({ expression }: { expression: string }) => {
-    const safe = /^[\d\s+\-*/%().,eE^]*(sqrt|abs|sin|cos|tan|log|ln|pi|e)?[\d\s+\-*/%().,eE^]*$/i.test(expression.replace(/sqrt|abs|sin|cos|tan|log|ln|pi|e/gi, ''));
-    if (!safe) return `Invalid expression: only numbers and + - * / % ** sqrt abs sin cos tan log pi e are allowed.`;
-    try {
-      const expr = expression
-        .replace(/\^/g, '**')
-        .replace(/\bsqrt\b/gi, 'Math.sqrt')
-        .replace(/\babs\b/gi, 'Math.abs')
-        .replace(/\bsin\b/gi, 'Math.sin')
-        .replace(/\bcos\b/gi, 'Math.cos')
-        .replace(/\btan\b/gi, 'Math.tan')
-        .replace(/\blog\b/gi, 'Math.log10')
-        .replace(/\bln\b/gi, 'Math.log')
-        .replace(/\bpi\b/gi, 'Math.PI')
-        .replace(/\be\b/gi, 'Math.E');
-      const result = Function(`"use strict"; return (${expr})`)();
-      return String(result);
-    } catch (e: any) { return `Calculation error: ${e.message}`; }
-  },
-});
+/** Safe calculator — uses the sandboxed recursive-descent parser (no eval/Function). */
+export const safeCalculator = calculator;
 
 export const CORE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'read_files', 'edit_file', 'write_file', 'grep', 'glob', 'list_tree',
@@ -112,7 +88,7 @@ export async function getToolRegistry(cfg?: AgentConfig): Promise<ToolRegistry> 
 }
 
 export async function closeToolRegistry(): Promise<void> {
-  for (const c of activeMcpClients) { try { await c.close(); } catch {} }
+  for (const c of activeMcpClients) { try { await c.close(); } catch (e) { log.warn('mcp client close failed', { error: String(e) }); } }
   activeMcpClients.length = 0;
   _registryPromise = null;
   await closeMcpServers();
