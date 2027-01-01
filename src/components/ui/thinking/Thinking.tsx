@@ -82,9 +82,13 @@ export const Thinking: React.FC<ThinkingProps> = ({
     if (key.return || input === ' ') toggle();
   });
 
-  const icon = isStreaming ? spinner : '✔';
-  const iconColor = isStreaming ? theme.colors.primary : theme.colors.success;
-  const actionHint = isExpanded ? 'collapse' : 'expand';
+  const icon = isStreaming ? spinner : (isExpanded ? '▾' : '▸');
+  const iconColor = isStreaming ? theme.colors.primary : theme.colors.muted;
+  const durationLabel = isStreaming || (durationSeconds !== undefined && durationSeconds > 0)
+    ? `${elapsed.toFixed(1)}s`
+    : undefined;
+  const tokenLabel = tokenCount !== undefined && tokenCount > 0 ? `${tokenCount}t` : undefined;
+  const meta = [durationLabel, tokenLabel].filter(Boolean).join(' · ');
 
   return (
     <Box flexDirection="column">
@@ -93,8 +97,7 @@ export const Thinking: React.FC<ThinkingProps> = ({
         <Text color={theme.colors.primary} bold>
           {isStreaming ? 'Thinking' : 'Thought'}
         </Text>
-        <Text color={theme.colors.muted}>{`for ${elapsed.toFixed(1)}s ${formatTokens(tokenCount)}`}</Text>
-        <Text color={theme.colors.muted} dimColor>{`· [click or Enter to ${actionHint}]`}</Text>
+        {meta ? <Text color={theme.colors.muted} dimColor>{`· ${meta}`}</Text> : null}
       </Box>
       {isExpanded ? (
         <Box

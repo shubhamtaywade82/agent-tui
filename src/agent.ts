@@ -222,6 +222,15 @@ function safeParse(s: string): any {
   try { return JSON.parse(s); } catch { return s; }
 }
 
+const TRIVIAL_PROMPT_RE = /^(hi|hello|hey|yo|thanks?|thank you|ok|okay|ping|test|bye|gm|gn)[!.?\s]*$/i;
+
+function shouldEnableThinking(prompt: string, opts: AgentRunOptions, cfgThinking: boolean): boolean {
+  if (opts.noThinking) return false;
+  if (!cfgThinking) return false;
+  // Avoid spending reasoning seconds/tokens on simple greetings and acks.
+  return !TRIVIAL_PROMPT_RE.test(prompt.trim());
+}
+
 /**
  * Run the full agent loop: think → call tools → observe → respond.
  * Iterates up to maxIterations, then synthesizes a final response.
@@ -322,12 +331,33 @@ export async function runAgent(
       if (report.droppedCount > 0) opts.onCompaction?.(report);
       opts.onPhase?.('thinking');
 
+      const turnStartedAt = Date.now();
+      let thinkingStart: number | undefined;
+      let thinkingEnd: number | undefined;
+      const enableThink = iter === 0 ? shouldEnableThinking(userPrompt, opts, cfg.thinking) : (!opts.noThinking && cfg.thinking);
+
       const result = opts.noStream
-        ? await provider.chat({ model, messages: budgeted, tools: toolDefs, think: !opts.noThinking, temperature: cfg.temperature, signal: opts.signal, sessionId: opts.sessionId })
+        ? await provider.chat({ model, messages: budgeted, tools: toolDefs, think: enableThink, temperature: cfg.temperature, signal: opts.signal, sessionId: opts.sessionId })
         : await provider.chatStream(
-            { model, messages: budgeted, tools: toolDefs, think: !opts.noThinking, temperature: cfg.temperature, numCtx: cfg.numCtx, signal: opts.signal, timeoutMs: cfg.wallTimeMs, sessionId: opts.sessionId },
-            { onThinking: (d) => { opts.onThinking?.(d); }, onToken: (d) => { opts.onPhase?.('responding'); opts.onToken?.(d); } },
+            { model, messages: budgeted, tools: toolDefs, think: enableThink, temperature: cfg.temperature, numCtx: cfg.numCtx, signal: opts.signal, timeoutMs: cfg.wallTimeMs, sessionId: opts.sessionId },
+            {
+              onThinking: (d) => {
+                if (thinkingStart === undefined) thinkingStart = Date.now();
+                thinkingEnd = Date.now();
+                opts.onThinking?.(d);
+              },
+              onToken: (d) => { opts.onPhase?.('responding'); opts.onToken?.(d); },
+            },
           );
+      const durationMs = Date.now() - turnStartedAt;
+      const thinkingMs = thinkingStart !== undefined ? Math.max(1, (thinkingEnd ?? Date.now()) - thinkingStart) : undefined;
+      const msgMeta = {
+        timestamp: Date.now(),
+        model: result.model || lastModel,
+        durationMs,
+        thinkingMs,
+        tokens: result.usage?.outputTokens,
+      };
 
       if (result.model && result.model !== lastModel) {
         if (model === 'auto') opts.onModelRoute?.(result.model, provider.name);
@@ -347,7 +377,7 @@ export async function runAgent(
 
       if (toolCalls.length && registry) {
         opts.onPhase?.('executing-tools');
-        const asstMsg: ChatMessage = { role: 'assistant', content, thinking: result.thinking, tool_calls: toolCalls, timestamp: Date.now() };
+        const asstMsg: ChatMessage = { role: 'assistant', content, thinking: result.thinking, tool_calls: toolCalls, ...msgMeta };
         messages.push(asstMsg);
         opts.onAssistantMessage?.(asstMsg);
         routingState.toolCalls += toolCalls.length;
@@ -359,7 +389,7 @@ export async function runAgent(
 
       // No tool calls → final response
       finalContent = content;
-      const doneMsg: ChatMessage = { role: 'assistant', content, thinking: result.thinking, timestamp: Date.now() };
+      const doneMsg: ChatMessage = { role: 'assistant', content, thinking: result.thinking, ...msgMeta };
       messages.push(doneMsg);
       opts.onAssistantMessage?.(doneMsg);
       break;

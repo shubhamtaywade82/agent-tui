@@ -96,6 +96,7 @@ export function renderSingleTurn(msg: ChatMessage, mi: number, opts: TurnOptions
   if (mi > 0) items.push(<Box key={`gap-${mi}`}><Text>{' '}</Text></Box>);
   const collapsed = opts.collapsed === true;
   const headerAction = opts.onToggleCollapse;
+  const rowWidth = Math.min(opts.maxWidth + 2, 110);
   if (msg.role === 'user') {
     const time = msg.timestamp ? formatTime(msg.timestamp) : '';
     const firstLine = msg.content.split('\n', 1)[0] ?? '';
@@ -103,7 +104,7 @@ export function renderSingleTurn(msg: ChatMessage, mi: number, opts: TurnOptions
       <Box
         key={`h-${mi}`}
         flexDirection="row"
-        width={opts.maxWidth + 2}
+        width={rowWidth}
         alignItems="center"
         onClick={headerAction}
       >
@@ -113,26 +114,30 @@ export function renderSingleTurn(msg: ChatMessage, mi: number, opts: TurnOptions
       </Box>
     );
   } else {
-    // Clickable chrome: fold caret + role header, one row.
+    // Clickable chrome: fold caret + role header + model/duration/token metadata on one row.
     const conf = msg.role === 'tool' ? { icon: '⚙', label: 'Tool Output', color: 'yellow' }
       : msg.role === 'system' ? { icon: '◈', label: 'System', color: 'gray' }
-      : { icon: '✦', label: undefined, color: 'green' };
+      : { icon: '✦', label: msg.model, color: 'green' };
     const time = msg.timestamp ? formatTime(msg.timestamp) : '';
-    const headWidth = msg.role === 'assistant' ? opts.maxWidth + 2 : undefined;
+    const dur = msg.durationMs !== undefined ? `${(msg.durationMs / 1000).toFixed(1)}s` : undefined;
+    const tok = msg.tokens !== undefined && msg.tokens > 0 ? `${msg.tokens}t` : undefined;
+    const meta = msg.role === 'assistant' ? [dur, tok].filter(Boolean).join(' · ') : '';
+    const headWidth = msg.role === 'assistant' ? rowWidth : undefined;
     items.push(
       <Box
         key={`h-${mi}`}
         flexDirection="row"
         width={headWidth}
-        justifyContent={headWidth && !conf.label ? 'space-between' : undefined}
+        justifyContent={headWidth ? 'space-between' : undefined}
         alignItems="center"
         onClick={headerAction}
       >
         <Box flexDirection="row" gap={1} alignItems="center">
           <Text bold color={conf.color}>{collapsed ? '▸' : conf.icon}</Text>
-          {conf.label && <Text bold color={conf.color === 'gray' ? 'gray' : 'white'}>{conf.label}</Text>}
+          {conf.label && <Text bold={msg.role !== 'assistant'} color={msg.role === 'assistant' ? 'cyan' : (conf.color === 'gray' ? 'gray' : 'white')}>{conf.label}</Text>}
+          {meta && <Text color="gray" dimColor>{`· ${meta}`}</Text>}
         </Box>
-        {msg.role === 'assistant' && !collapsed && <Text color="gray" dimColor>{time ? `· ${time}` : ''}</Text>}
+        {msg.role === 'assistant' && !collapsed && time && <Text color="gray" dimColor>{`· ${time}`}</Text>}
       </Box>
     );
   }
@@ -160,6 +165,7 @@ export function renderSingleTurn(msg: ChatMessage, mi: number, opts: TurnOptions
     items.push(
       <Box key={`t-${mi}`} paddingLeft={2}>
         <Thinking
+          durationSeconds={msg.thinkingMs !== undefined ? msg.thinkingMs / 1000 : undefined}
           tokenCount={tok}
           expanded={opts.expandThinking}
           onToggle={opts.onToggleThinking}

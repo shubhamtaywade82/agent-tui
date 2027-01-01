@@ -25,6 +25,10 @@ export interface ChatMessage {
   tool_call_id?: string;
   images?: readonly string[];
   thinking?: string;
+  thinkingMs?: number;
+  durationMs?: number;
+  model?: string;
+  tokens?: number;
   timestamp?: number;
 }
 
