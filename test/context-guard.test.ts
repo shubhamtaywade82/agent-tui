@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { budgetMessages, resolveMessageTokenBudget } from '../src/utils/context.js';
+import { budgetMessages, buildCompactionSummary, resolveMessageTokenBudget } from '../src/utils/context.js';
 import { ToolCallLedger, fingerprintToolCall } from '../src/utils/tool-loop-guard.js';
 
 test('resolveMessageTokenBudget subtracts tool schema and reserve from numCtx', () => {
@@ -47,4 +47,17 @@ test('fingerprintToolCall normalizes paths', () => {
   const a = fingerprintToolCall('read_files', { paths: ['a.ts'] });
   const b = fingerprintToolCall('read_files', { path: 'a.ts' });
   assert.equal(a, b);
+});
+
+test('buildCompactionSummary preserves goals, touched files, and errors from dropped turns', () => {
+  const dropped = [
+    { role: 'user', content: 'Refactor auth middleware' },
+    { role: 'assistant', content: '', tool_calls: [{ function: { name: 'edit_file', arguments: { path: 'src/auth.ts' } } }] },
+    { role: 'tool', content: 'Error: missing export verifyToken' },
+  ];
+  const summary = buildCompactionSummary(dropped);
+  assert.match(summary, /Compacted session state: 3 earlier messages/);
+  assert.match(summary, /Refactor auth middleware/);
+  assert.match(summary, /src\/auth\.ts/);
+  assert.match(summary, /missing export verifyToken/);
 });

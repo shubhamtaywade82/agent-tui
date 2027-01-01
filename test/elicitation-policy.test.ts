@@ -7,7 +7,7 @@ import {
 } from '../src/transcript/elicitation-policy.js';
 
 test('shell, code and destructive file tools can never be approved for the session', () => {
-  for (const tool of ['run_shell', 'run_code', 'write_file', 'write_files', 'delete_path', 'clone_repo']) {
+  for (const tool of ['run_shell', 'run_code', 'edit_file', 'write_file', 'write_files', 'delete_path', 'clone_repo']) {
     assert.ok(ALWAYS_CONFIRM_TOOLS.has(tool), `${tool} must always confirm`);
     assert.equal(canRememberForSession(tool), false, tool);
   }

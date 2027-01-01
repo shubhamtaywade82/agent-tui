@@ -12,6 +12,10 @@ import { budgetMessages, resolveMessageTokenBudget } from '../utils/context.js';
 import { ToolCallLedger } from '../utils/tool-loop-guard.js';
 import { loadConfig, type ProviderName } from '../config.js';
 import type { LLMProvider } from '../providers.js';
+import { runAgent } from '../agent.js';
+import { listSessions, loadSession } from '../session.js';
+import { formatEditDiff } from '../toolbox/coding.js';
+import type { ElicitationChoice } from '../transcript/types.js';
 import { log } from '../logger.js';
 import {
   createOllamaRunRoutingState,
@@ -58,6 +62,12 @@ const Chat: React.FC<ChatProps> = ({
   const [registry, setRegistry] = useState<any>(null); const [scrollOffset, setScrollOffset] = useState(0);
   const [inputStyle, setInputStyle] = useState<'box' | 'line'>(() => loadUserConfig().inputStyle || 'line');
   const [pendingContinuation, setPendingContinuation] = useState<PendingContinuation | null>(null);
+  const [pendingApproval, setPendingApproval] = useState<{
+    name: string;
+    preview: string;
+    resolve: (choice: ElicitationChoice) => void;
+  } | null>(null);
+  const sessionIdRef = React.useRef<string | undefined>(undefined);
   // Mouse/keyboard per-turn view state. Keyed by turn index — the messages
   // array is append-only within a run, so indices stay stable.
   const [collapsedTurns, setCollapsedTurns] = useState<Set<number>>(() => new Set());
@@ -127,7 +137,8 @@ const Chat: React.FC<ChatProps> = ({
   // exactly `rows` tall — the old build overflowed here, which pushed the
   // whole UI down line by line.
   const contOverhead = pendingContinuation ? (pendingContinuation.detail ? 8 : 7) : 0;
-  const chatHeight = Math.max(3, rows - 7 - menuOverhead - toastOverhead - contOverhead);
+  const approvalOverhead = pendingApproval ? 8 : 0;
+  const chatHeight = Math.max(3, rows - 7 - menuOverhead - toastOverhead - contOverhead - approvalOverhead);
 
   useEffect(() => {
     setSelectedCmdIndex(0); abortRef.current?.abort();
@@ -200,8 +211,36 @@ const Chat: React.FC<ChatProps> = ({
     show('Plan paused', 'info', 2000);
   };
 
+  const formatApprovalPreview = (name: string, args: unknown): string => {
+    const a = (args ?? {}) as Record<string, unknown>;
+    if (name === 'edit_file' && typeof a.path === 'string' && typeof a.target === 'string' && typeof a.replacement === 'string') {
+      return formatEditDiff(a.path, a.target, a.replacement);
+    }
+    if (typeof a.command === 'string') return `$ ${a.command}`;
+    if (typeof a.code === 'string') return a.code.slice(0, 200);
+    if (typeof a.path === 'string') return `path: ${a.path}`;
+    try { return JSON.stringify(args).slice(0, 200); } catch { return String(args); }
+  };
+
+  const requestInlineApproval = (name: string, args: unknown): Promise<ElicitationChoice> =>
+    new Promise((resolve) => {
+      setPendingApproval({ name, preview: formatApprovalPreview(name, args), resolve });
+    });
+
+  const resolveApproval = (choice: ElicitationChoice) => {
+    if (!pendingApproval) return;
+    const { resolve } = pendingApproval;
+    setPendingApproval(null);
+    resolve(choice);
+  };
+
   useInput((inp, key) => {
     if (!isActive || isSelectingModel) return;
+    if (pendingApproval) {
+      if (inp === 'y' || inp === 'Y') { resolveApproval('allow_once'); return; }
+      if (inp === 'n' || inp === 'N' || key.escape) { resolveApproval('deny'); return; }
+      return;
+    }
     if (pendingContinuation) {
       if (inp === 'y' || inp === 'Y') {
         acceptContinuation();
@@ -271,11 +310,7 @@ const Chat: React.FC<ChatProps> = ({
     if (phase !== 'idle') { show('Agent is busy; try again once it finishes', 'warning', 2500); return; }
     // Transcript view mode routes through the new contract (step 5 batch 2).
     // The existing 'stream' / 'accordion' modes keep using runAgentLoop.
-    if (viewMode === 'transcript') {
-      if (!client) {
-        show(`Transcript view requires Ollama; press Ctrl+A to use Stream/Accordion with ${providerName}`, 'warning', 4000);
-        return;
-      }
+    if (viewMode === 'transcript' && client) {
       await runTranscriptPrompt(text);
       return;
     }
@@ -533,9 +568,26 @@ const Chat: React.FC<ChatProps> = ({
     if (cmd.startsWith('/style')) { const a = cmd.split(/\s+/)[1]; toggleStyle(a === 'box' || a === 'line' ? a : undefined); return true; }
     return dispatchSlashCommand(cmd, {
       messages, model: selectedModel, setModel: onSelectModel, models, showToast: show, registry,
-      clearMessages: () => onSendMessage('/clear'), setMessages: setMessages ?? (() => {}),
-      addSystemCard: (t) => onSendMessage(undefined, t, undefined, { role: 'system', content: t, timestamp: Date.now() }), openModal: onOpenModal,
+      clearMessages: () => { sessionIdRef.current = undefined; onSendMessage('/clear'); },
+      setMessages: setMessages ?? (() => {}),
+      addSystemCard: (t) => onSendMessage(undefined, t, undefined, { role: 'system', content: t, timestamp: Date.now() }),
+      openModal: onOpenModal,
       runPrompt: (text) => { void runPrompt(text); },
+      listSessions: () => {
+        const list = listSessions().slice(0, 15);
+        if (!list.length) return 'No saved sessions yet.';
+        return `Saved sessions (${list.length}):\n${list.map((s) => `• ${s.id} [${s.provider}/${s.model}] ${s.messageCount} msgs — "${s.title}"`).join('\n')}\nUse /resume <id> (or /resume for latest).`;
+      },
+      resumeSession: (id) => {
+        const target = id ?? listSessions()[0]?.id;
+        if (!target) { show('No saved sessions to resume', 'warning', 2500); return false; }
+        const loaded = loadSession(target);
+        if (!loaded) { show(`Session not found: ${target}`, 'error', 3000); return false; }
+        sessionIdRef.current = loaded.id;
+        setMessages?.(() => loaded.messages.map((m) => ({ ...m, timestamp: m.timestamp ?? Date.now() })) as ChatMessage[]);
+        show(`Resumed session ${loaded.id} (${loaded.messages.length} msgs)`, 'info', 2500);
+        return true;
+      },
     });
   };
 
@@ -694,198 +746,91 @@ const Chat: React.FC<ChatProps> = ({
     }
   };
 
-  const executeSingleTurn = async (chatHistory: ChatMessage[], allowTools = true, currentSkill?: string) => {
-    const reg = registry || await getActiveToolRegistry();
-    if (!registry && reg) setRegistry(reg);
-    const tools = (allowTools && reg) ? reg.definitions() : undefined;
-    const cfg = loadConfig();
-    const tokenBudget = resolveMessageTokenBudget({
-      configuredBudget: cfg.contextBudget,
-      numCtx: cfg.numCtx,
-      toolDefs: tools,
-      reserveTokens: cfg.contextReserve,
-    });
-    const ledger = loopLedgerRef.current;
+  const runAgentLoop = async (initialHistory: ChatMessage[], _skillName?: string) => {
+    const lastUser = [...initialHistory].reverse().find((m) => m.role === 'user');
+    const promptText = lastUser?.content ?? '';
     const ac = new AbortController();
     chatAbortRef.current = ac;
-    const activeModel = runModelRef.current || selectedModel;
-    const prepared = prepareMessages(chatHistory, currentSkill, tokenBudget, ledger?.compactionNote());
-    let thinking = '';
-    let rawContent = '';
-    let toolCalls: readonly any[] | undefined;
-    if (provider && providerName !== 'ollama') {
-      const streamed = await provider.chatStream(
-        {
-          model: activeModel,
-          messages: prepared as any,
-          tools,
-          think: cfg.thinking,
-          temperature: cfg.temperature,
-          timeoutMs: 120000,
-          signal: ac.signal,
-        },
-        {
-          onThinking: (d) => bufferStreamDelta('thinking', d),
-          onToken: (d) => bufferStreamDelta('content', d),
-        },
-      );
-      flushStreamBuffer();
-      thinking = streamed.thinking ?? '';
-      rawContent = streamed.content ?? '';
-      toolCalls = streamed.tool_calls;
-      if (streamed.model && streamed.model !== activeModel && activeModel === 'auto') {
-        show(`Routed to ${streamed.model} (${providerName})`, 'info', 2500);
-      }
-    } else {
-      const stream = await client!.chatStream({
-        model: activeModel, messages: prepared,
-        think: 'high', tools, options: { temperature: 0.7, num_ctx: cfg.numCtx }, timeoutMs: 120000, signal: ac.signal,
-      });
-      const consumed = await consumeStream(stream, (d) => bufferStreamDelta('thinking', d), (d) => bufferStreamDelta('content', d));
-      flushStreamBuffer();
-      const final = await stream.finalResult;
-      thinking = consumed.thinking;
-      toolCalls = final.message?.tool_calls;
-      rawContent = final.message?.content || consumed.content;
+    const isMirroringTranscript = viewMode === 'transcript';
+    let transcriptAsstId: number | null = null;
+    if (isMirroringTranscript && promptText) {
+      transcriptCb.add(makeUserEvent(transcriptCb.nextId(), promptText));
     }
-    if ((!toolCalls || !toolCalls.length) && rawContent) {
-      const parsed = parseTextToolCalls(rawContent);
-      if (parsed.length) { toolCalls = parsed; rawContent = rawContent.replace(/<function[\s\S]*?<\/function>|<tool_call>[\s\S]*?<\/tool_call>/g, '').trim(); }
-    }
-    if (allowTools && toolCalls?.length && reg) {
-      const readCall = toolCalls.find((tc: any) => tc.function?.name === 'read_skill');
-      const rawArg = readCall?.function?.arguments;
-      const skillName: string | undefined = typeof rawArg === 'string' ? rawArg : ((rawArg as any)?.name ?? currentSkill);
-      if (skillName) setActiveSkill(skillName);
-      const first = toolCalls[0];
-      setActiveTool({ name: first?.function?.name || 'tool', args: first?.function?.arguments });
-      const asst: ChatMessage = { role: 'assistant', content: rawContent, thinking: thinking || undefined, tool_calls: toolCalls, timestamp: Date.now(), skill: skillName };
-      onSendMessage(undefined, asst.content, asst.thinking, asst); setPhase('executing-tools');
-      show(`Executing: ${toolCalls.map((tc: any) => tc.function?.name || 'tool').join(', ')}...`, 'info', 2500);
-      const toolMsgs = await executeMcpCalls(reg, toolCalls, loopLedgerRef.current ?? undefined);
-      if (routingStateRef.current) {
-        routingStateRef.current.toolCalls += toolCalls.length;
-        if (toolMsgs.some((tm) => tm.content.includes('[Loop guard]'))) {
-          routingStateRef.current.loopBlocks += 1;
-        }
-      }
-      setActiveTool(undefined);
-      toolMsgs.forEach((tm) => onSendMessage(undefined, tm.content, undefined, tm));
-      return { asst, toolMsgs, done: false as const };
-    }
-    const clean = rawContent.replace(/<function[\s\S]*?<\/function>|<tool_call>[\s\S]*?<\/tool_call>/g, '').trim();
-    const asst: ChatMessage = { role: 'assistant', content: clean, thinking: thinking || undefined, timestamp: Date.now(), skill: currentSkill };
-    return clean ? (onSendMessage(undefined, clean, thinking || undefined, asst), { done: true as const, content: clean }) : { done: false as const, needsSynthesis: true as const };
-  };
-
-  const runAgentLoop = async (initialHistory: ChatMessage[], skillName?: string) => {
-    const cfg = loadConfig();
-    routingStateRef.current = createOllamaRunRoutingState();
-    if (!runModelRef.current) {
-      const lastUser = [...initialHistory].reverse().find((m) => m.role === 'user');
-      runModelRef.current = await pickModelForRun(lastUser?.content ?? '', registry?.definitions?.()?.length ?? 0);
-    }
-    loopLedgerRef.current = new ToolCallLedger({ repeatLimit: cfg.toolRepeatLimit });
-    const maxTurns = 15;
-    let history = initialHistory;
-    let autoChains = 0;
-    const maxAuto = autoMaxChains();
     try {
-      loop: while (true) {
-        let currentHistory = history;
-        let isDone = false;
-        try {
-          for (let turn = 0; turn < maxTurns; turn++) {
-            if (userCancelledRef.current) { userCancelledRef.current = false; return; }
-            const rs = routingStateRef.current;
-            if (rs && providerName === 'ollama') {
-              rs.iterations += 1;
-              const explicitModel = cfg.provider.ollama.routingMode === 'auto' ? undefined : selectedModel;
-              const mid = maybeEscalateOllamaModel(cfg, rs, runModelRef.current || selectedModel, explicitModel);
-              if (mid) {
-                runModelRef.current = mid.model;
-                show(`Model route: ${mid.model} (${mid.reason})`, 'info', 2800);
+      let currentHistory = initialHistory;
+      let autoChains = 0;
+      const maxAuto = autoMaxChains();
+      while (true) {
+        const result = await runAgent(promptText, currentHistory as any, {
+          provider: providerName,
+          providerInstance: provider ?? undefined,
+          model: runModelRef.current || selectedModel,
+          sessionId: sessionIdRef.current,
+          autoSave: true,
+          signal: ac.signal,
+          noThinking: false,
+          onThinking: (d) => bufferStreamDelta('thinking', d),
+          onToken: (d) => {
+            bufferStreamDelta('content', d);
+            if (isMirroringTranscript) {
+              if (transcriptAsstId === null) {
+                transcriptAsstId = transcriptCb.nextId();
+                transcriptCb.add({ id: transcriptAsstId, kind: 'assistant', text: d, streaming: true, timestamp: Date.now() });
+              } else {
+                transcriptCb.append(transcriptAsstId, d);
               }
             }
-            const res = await executeSingleTurn(currentHistory, true, skillName);
-            if (res.done) {
-              if (res.content && isPrematureStall(res.content)) {
-                currentHistory = [
-                  ...currentHistory,
-                  { role: 'assistant', content: res.content, timestamp: Date.now(), skill: skillName },
-                  { role: 'user', content: 'Proceed directly with executing the required tools and commands now without waiting.', timestamp: Date.now() },
-                ];
-                resetStream('thinking');
-                continue;
-              }
-              isDone = true;
-              break;
-            }
-            if (res.asst && res.toolMsgs) currentHistory = [...currentHistory, res.asst, ...res.toolMsgs];
-            resetStream('thinking');
-            if (skillName) setActiveSkill(skillName);
-          }
-          if (!isDone) {
-            show('Synthesizing final response...', 'info', 3000); resetStream('thinking');
-            if (skillName) setActiveSkill(skillName);
-            await executeSingleTurn([...currentHistory, { role: 'user', content: 'Output final comprehensive response in full detail.', timestamp: Date.now() }], false, skillName);
-          }
-          history = currentHistory;
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          if (userCancelledRef.current) {
-            userCancelledRef.current = false;
-            return;
-          }
-          if (/exceed.*context/i.test(msg)) {
-            show(autoMode ? 'Context limit — compacting (auto)...' : 'Context limit reached. Compacting & recovering...', 'warning', 3000);
-            if (autoMode) {
-              history = currentHistory.slice(-4);
-              resetStream('thinking');
-              continue loop;
-            }
-            try { await executeSingleTurn(currentHistory.slice(-2), false, skillName); return; } catch {}
-            show(`Error: ${msg}`, 'error', 4000); onSendMessage(undefined, `⚠️ Error: ${msg}`);
-            return;
-          }
-          if (/abort/i.test(msg)) {
-            show('Stream interrupted (timeout or connection lost)', 'warning', 4000);
-            onSendMessage(undefined, '⚠️ Stream interrupted (timeout or connection lost)');
-          } else {
-            show(`Error: ${msg}`, 'error', 4000); onSendMessage(undefined, `⚠️ Error: ${msg}`);
-          }
-          return;
-        }
+          },
+          onPhase: (p) => { if (p !== 'done') setPhase(p); },
+          onModelRoute: (m, reason) => show(`Model route: ${m} (${reason})`, 'info', 2500),
+          onToolCall: (name, args) => {
+            flushStreamBuffer();
+            setActiveTool({ name, args });
+            show(`Executing: ${name}...`, 'info', 2000);
+          },
+          onToolResult: (name, output, success) => {
+            setActiveTool(undefined);
+            onSendMessage(undefined, output, undefined, { role: 'tool', content: output, timestamp: Date.now() });
+            if (!success) show(`${name}: ${output.slice(0, 80)}`, 'warning', 2500);
+          },
+          onAssistantMessage: (msg) => {
+            flushStreamBuffer();
+            onSendMessage(undefined, msg.content, msg.thinking, { ...msg, timestamp: msg.timestamp ?? Date.now() } as Partial<ChatMessage>);
+            streamBufRef.current = { thinking: '', content: '' };
+            setStreamedThinking('');
+            setStreamedContent('');
+          },
+          onApproveTool: (name, args) => requestInlineApproval(name, args),
+        });
+        if (transcriptAsstId !== null) { transcriptCb.finish(transcriptAsstId); transcriptAsstId = null; }
+        sessionIdRef.current = result.sessionId ?? sessionIdRef.current;
+        currentHistory = result.messages as ChatMessage[];
 
-        if (isPlanSatisfied()) {
-          show('Plan complete — all tasks finished', 'success', 3000);
-          break;
-        }
-
-        const cont = resolvePendingContinuation(isDone);
+        if (isPlanSatisfied()) { show('Plan complete — all tasks finished', 'success', 3000); break; }
+        const cont = resolvePendingContinuation(true);
         if (!cont) break;
-
-        if (!autoMode) {
-          setPendingContinuation(cont);
-          break;
-        }
-
-        if (autoChains >= maxAuto) {
-          show(`Auto mode stopped after ${maxAuto} continuations — confirm to proceed`, 'warning', 4000);
-          setPendingContinuation(cont);
-          break;
-        }
-
+        if (!autoMode || autoChains >= maxAuto) { setPendingContinuation(cont); break; }
         autoChains += 1;
         show(`Auto [${autoChains}/${maxAuto}]: ${cont.label}`, 'info', 2500);
-        if (cont.taskId) {
-          try { getTaskRuntime().start(cont.taskId); } catch {}
-        }
+        if (cont.taskId) { try { getTaskRuntime().start(cont.taskId); } catch {} }
         onSendMessage(cont.prompt);
-        history = [...history, { role: 'user', content: cont.prompt, timestamp: Date.now() }];
+        currentHistory = [...currentHistory, { role: 'user', content: cont.prompt, timestamp: Date.now() }];
         resetStream('thinking');
       }
-    } finally { resetStream('idle'); }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (userCancelledRef.current) { userCancelledRef.current = false; return; }
+      if (/abort/i.test(msg)) {
+        show('Stream interrupted (timeout or connection lost)', 'warning', 4000);
+        onSendMessage(undefined, '⚠️ Stream interrupted (timeout or connection lost)');
+      } else {
+        show(`Error: ${msg}`, 'error', 4000);
+        onSendMessage(undefined, `⚠️ Error: ${msg}`);
+      }
+    } finally {
+      setPendingApproval(null);
+      resetStream('idle');
+    }
   };
 
   const handleSendMessage = async (message: string) => {
@@ -920,7 +865,7 @@ const Chat: React.FC<ChatProps> = ({
     // when in transcript viewMode. (Original batch 2 wiring only hooked
     // runPrompt, which is invoked by slash commands like /tasks — not by
     // normal Enter-key submit.)
-    if (viewMode === 'transcript') {
+    if (viewMode === 'transcript' && client) {
       saveEntry(trimmed); setInput(''); setSelectedCmdIndex(0);
       await runTranscriptPrompt(trimmed);
       return;
@@ -1095,6 +1040,21 @@ const Chat: React.FC<ChatProps> = ({
               <Text color="gray" dimColor={c !== activeMenu[selectedCmdIndex]}>— {c.desc}</Text>
             </Box>
           ))}
+        </Box>
+      )}
+
+      {pendingApproval && (
+        <Box borderStyle="round" borderColor="yellow" paddingX={1} flexDirection="column" width={columns}>
+          <Text bold color="yellow">⚠ Approval required: {pendingApproval.name}</Text>
+          <Text color="white">{pendingApproval.preview.slice(0, 600)}</Text>
+          <Box flexDirection="row" gap={2} marginTop={1} alignItems="center">
+            <Box onClick={() => resolveApproval('allow_once')} borderStyle="round" borderColor="green" paddingX={1}>
+              <Text color="green" bold>✓ Allow once [Y]</Text>
+            </Box>
+            <Box onClick={() => resolveApproval('deny')} borderStyle="round" borderColor="red" paddingX={1}>
+              <Text color="red" bold>✗ Deny [N]</Text>
+            </Box>
+          </Box>
         </Box>
       )}
 

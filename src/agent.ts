@@ -22,12 +22,16 @@ import {
 } from './ollama-routing.js';
 import { log, RunMetrics } from './logger.js';
 import { saveSession, appendToConversationLog } from './session.js';
+import { effectiveChoice, isDangerousTool } from './transcript/elicitation-policy.js';
+import type { ElicitationChoice } from './transcript/types.js';
 import { resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 
 export interface AgentRunOptions {
   /** Override the configured provider. */
   provider?: string;
+  /** Reuse an already-initialized provider instance (preserves key pools & caches). */
+  providerInstance?: LLMProvider;
   /** Override the model. */
   model?: string;
   /** Max reasoning iterations. */
@@ -45,9 +49,15 @@ export interface AgentRunOptions {
   onToken?: (delta: string) => void;
   onToolCall?: (name: string, args: any) => void;
   onToolResult?: (name: string, output: string, success: boolean) => void;
+  onAssistantMessage?: (msg: ChatMessage) => void;
+  onModelRoute?: (model: string, reason: string) => void;
   onPhase?: (phase: 'thinking' | 'responding' | 'executing-tools' | 'done') => void;
+  /** Unified approval gate for dangerous tools across all providers and views. */
+  onApproveTool?: (name: string, args: unknown) => Promise<ElicitationChoice>;
   /** Session id to continue, or undefined for no persistence. */
   sessionId?: string;
+  /** Save session to disk when the run completes (even if sessionId was auto-generated). */
+  autoSave?: boolean;
   /** Internal recursion guard for parallel subagents. */
   subagentDepth?: number;
   /** Optional shared Ollama mid-run routing counters (TUI can pass a ref). */
@@ -61,6 +71,7 @@ export interface AgentRunResult {
   iterations: number;
   messages: ChatMessage[];
   metrics: Record<string, number>;
+  model: string;
   sessionId?: string;
 }
 
@@ -98,6 +109,7 @@ async function executeToolCalls(
   metrics: RunMetrics,
   opts: AgentRunOptions,
   ledger: ToolCallLedger,
+  sessionApproved: Set<string>,
 ): Promise<ChatMessage[]> {
   const results: ChatMessage[] = [];
   for (const tc of toolCalls) {
@@ -112,6 +124,17 @@ async function executeToolCalls(
       results.push({ role: 'tool', content: blocked, tool_call_id: tc.id });
       log.warn('Tool blocked (loop guard)', { name });
       continue;
+    }
+    if (opts.onApproveTool && isDangerousTool(name) && !sessionApproved.has(name)) {
+      const choice = effectiveChoice(name, await opts.onApproveTool(name, args));
+      if (choice === 'deny') {
+        const msg = `Tool ${name} denied by user.`;
+        opts.onToolResult?.(name, msg, false);
+        results.push({ role: 'tool', content: msg, tool_call_id: tc.id });
+        log.info('Tool denied by user', { name });
+        continue;
+      }
+      if (choice === 'allow_session') sessionApproved.add(name);
     }
     try {
       const execResults = await registry.executeToolCalls([{
@@ -153,10 +176,11 @@ export async function runAgent(
   opts: AgentRunOptions = {},
 ): Promise<AgentRunResult> {
   const cfg = loadConfig();
-  const activeProvider = (opts.provider?.trim() as ProviderName | undefined) ?? cfg.provider.active;
-  const provider = opts.provider && activeProvider !== cfg.provider.active
-    ? createProviderFor(activeProvider, cfg)
-    : await getProviderAsync(cfg);
+  const activeProvider = (opts.provider?.trim() as ProviderName | undefined) ?? opts.providerInstance?.name ?? cfg.provider.active;
+  const provider = opts.providerInstance
+    ?? (opts.provider && activeProvider !== cfg.provider.active
+      ? createProviderFor(activeProvider, cfg)
+      : await getProviderAsync(cfg));
   const maxIter = opts.maxIterations ?? cfg.maxIterations;
   const metrics = new RunMetrics();
   resetSkillLookupBudget();
@@ -200,6 +224,7 @@ export async function runAgent(
     model = pick.model;
     if (!opts.model || pick.reason.startsWith('auto') || pick.reason.startsWith('router') || pick.reason.startsWith('mid-run')) {
       log.info('Ollama model route', { model: pick.model, tier: pick.tier, reason: pick.reason });
+      opts.onModelRoute?.(pick.model, pick.reason);
     }
   }
 
@@ -219,9 +244,11 @@ export async function runAgent(
     reserveTokens: cfg.contextReserve,
   });
   const ledger = new ToolCallLedger({ repeatLimit: cfg.toolRepeatLimit });
+  const sessionApproved = new Set<string>();
   let allToolCalls: ToolCall[] = [];
   let finalContent = '';
   let finalThinking: string | undefined;
+  let lastModel = model;
 
   try {
     for (let iter = 0; iter < maxIter; iter++) {
@@ -232,6 +259,7 @@ export async function runAgent(
         if (mid) {
           model = mid.model;
           log.info('Ollama model route', { model: mid.model, tier: mid.tier, reason: mid.reason });
+          opts.onModelRoute?.(mid.model, mid.reason);
         }
       }
       const budgeted = budgetMessages(messages, tokenBudget, ledger.compactionNote());
@@ -244,6 +272,10 @@ export async function runAgent(
             { onThinking: (d) => { opts.onThinking?.(d); }, onToken: (d) => { opts.onPhase?.('responding'); opts.onToken?.(d); } },
           );
 
+      if (result.model && result.model !== lastModel) {
+        if (model === 'auto') opts.onModelRoute?.(result.model, provider.name);
+        lastModel = result.model;
+      }
       finalThinking = result.thinking ?? finalThinking;
       let toolCalls = result.tool_calls ?? [];
       let content = result.content ?? '';
@@ -258,10 +290,11 @@ export async function runAgent(
 
       if (toolCalls.length && registry) {
         opts.onPhase?.('executing-tools');
-        const asstMsg: ChatMessage = { role: 'assistant', content, thinking: result.thinking, tool_calls: toolCalls };
+        const asstMsg: ChatMessage = { role: 'assistant', content, thinking: result.thinking, tool_calls: toolCalls, timestamp: Date.now() };
         messages.push(asstMsg);
+        opts.onAssistantMessage?.(asstMsg);
         routingState.toolCalls += toolCalls.length;
-        const toolResults = await executeToolCalls(toolCalls, registry, metrics, runOpts, ledger);
+        const toolResults = await executeToolCalls(toolCalls, registry, metrics, runOpts, ledger, sessionApproved);
         messages.push(...toolResults);
         log.info('Iteration complete', { iter, toolCalls: toolCalls.length });
         continue;
@@ -269,7 +302,9 @@ export async function runAgent(
 
       // No tool calls → final response
       finalContent = content;
-      messages.push({ role: 'assistant', content, thinking: result.thinking });
+      const doneMsg: ChatMessage = { role: 'assistant', content, thinking: result.thinking, timestamp: Date.now() };
+      messages.push(doneMsg);
+      opts.onAssistantMessage?.(doneMsg);
       break;
     }
 
@@ -291,8 +326,8 @@ export async function runAgent(
     opts.onPhase?.('done');
 
     let sessionId = opts.sessionId;
-    if (sessionId !== undefined || process.env.AUTOSAVE_SESSION === '1') {
-      const s = saveSession(messages, { id: sessionId, provider: provider.name, model });
+    if (opts.autoSave || sessionId !== undefined || process.env.AUTOSAVE_SESSION === '1') {
+      const s = saveSession(messages, { id: sessionId, provider: provider.name, model: lastModel });
       sessionId = s.id;
     }
 
@@ -303,6 +338,7 @@ export async function runAgent(
       iterations: metrics.summary().iterations,
       messages,
       metrics: metrics.summary(),
+      model: lastModel,
       sessionId,
     };
     log.info('Agent run complete', { ...metrics.summary(), toolCalls: allToolCalls.length, contentLen: finalContent.length });

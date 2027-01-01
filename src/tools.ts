@@ -331,6 +331,8 @@ export const SLASH_COMMANDS: SlashCommandInfo[] = [
   { name: '/model', args: '[name]', desc: 'Switch active LLM or show selector' },
   { name: '/context', desc: 'Show token usage & context statistics' },
   { name: '/compact', desc: 'Summarize past conversation to save context' },
+  { name: '/sessions', desc: 'List saved conversation sessions' },
+  { name: '/resume', args: '[id]', desc: 'Resume the latest or specified saved session' },
   { name: '/save', args: '[file.md]', desc: 'Export chat transcript to disk' },
   { name: '/system', args: '[prompt]', desc: 'View or set system prompt' },
   { name: '/genui', args: '[template]', desc: 'Generate or preview a Termina GenUI component' },
@@ -350,6 +352,8 @@ export interface CommandContext {
   registry?: ToolRegistry | null;
   openModal?: (modal: 'model' | 'clear' | 'skills') => void;
   runPrompt?: (text: string) => void;
+  listSessions?: () => string;
+  resumeSession?: (id?: string) => boolean;
 }
 
 function handleContextCmd(ctx: CommandContext): void {
@@ -396,6 +400,14 @@ export function dispatchSlashCommand(rawInput: string, ctx: CommandContext): boo
       return true;
     case '/context': handleContextCmd(ctx); return true;
     case '/compact': handleCompactCmd(ctx); return true;
+    case '/sessions':
+      if (ctx.listSessions) ctx.addSystemCard(ctx.listSessions());
+      else ctx.showToast('Session listing unavailable in this mode', 'warning', 2500);
+      return true;
+    case '/resume':
+      if (ctx.resumeSession) ctx.resumeSession(arg || undefined);
+      else ctx.showToast('Session resume unavailable in this mode', 'warning', 2500);
+      return true;
     case '/save': handleSaveCmd(ctx, arg); return true;
     case '/tools':
       if (ctx.registry) ctx.addSystemCard(formatToolsList(ctx.registry));

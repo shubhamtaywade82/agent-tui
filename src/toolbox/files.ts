@@ -78,7 +78,7 @@ export const readFilesTool = defineTool({
  * Walks up to the nearest existing ancestor so symlinked parents and symlink
  * leaf targets pointing outside cwd are both rejected.
  */
-function resolveWorkspaceTarget(p: string): string | null {
+export function resolveWorkspaceTarget(p: string): string | null {
   const realCwd = realpathOrSelf(resolve(process.cwd()));
   const abs = resolvePath(p);
   let cursor = abs;

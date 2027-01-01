@@ -11,6 +11,7 @@ import type { ElicitationChoice } from './types.js';
 export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set([
   'run_shell',
   'run_code',
+  'edit_file',
   'write_file',
   'write_files',
   'delete_path',
@@ -35,7 +36,7 @@ export function effectiveChoice(toolName: string, choice: ElicitationChoice): El
  * elicitation gate entirely — they're safe to execute without confirmation.
  */
 export const DANGEROUS_TOOLS = new Set([
-  'write_file', 'write_files',
+  'edit_file', 'write_file', 'write_files',
   'delete_path',
   'run_shell', 'run_code',
   'clone_repo',

@@ -15,6 +15,7 @@ import { webTools } from './web.js';
 import { execTools } from './code.js';
 import { ragTools } from './embeddings.js';
 import { fileTools } from './files.js';
+import { codingTools } from './coding.js';
 import { subagentTools } from './subagents.js';
 import { calculator, listSkillsTool, readSkillTool, MCP_SERVERS, registerMcp, connectMcpServer, closeMcpServers } from '../tools.js';
 
@@ -46,6 +47,12 @@ export const safeCalculator = defineTool({
   },
 });
 
+export const CORE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'read_files', 'edit_file', 'write_file', 'grep', 'glob', 'list_tree',
+  'delete_path', 'run_shell', 'run_code', 'run_subagents',
+  'calculator', 'list_skills', 'read_skill',
+]);
+
 /** All locally-defined tools (non-MCP). */
 export const allLocalTools = [
   safeCalculator,
@@ -56,6 +63,7 @@ export const allLocalTools = [
   ...execTools,
   ...ragTools,
   ...fileTools,
+  ...codingTools,
   ...subagentTools,
 ];
 
@@ -64,6 +72,7 @@ let _registryPromise: Promise<ToolRegistry> | null = null;
 
 function shouldInclude(name: string, cfg: AgentConfig): boolean {
   if (cfg.tools === 'all') return true;
+  if (cfg.tools === 'core') return CORE_TOOL_NAMES.has(name);
   return Array.isArray(cfg.tools) && cfg.tools.includes(name);
 }
 

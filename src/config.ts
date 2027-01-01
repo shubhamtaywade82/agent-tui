@@ -111,8 +111,8 @@ export interface AgentConfig {
   temperature: number;
   /** Enable thinking/reasoning traces when supported. */
   thinking: boolean;
-  /** Tools to enable. 'all' or a list of tool names. */
-  tools: 'all' | string[];
+  /** Tools to enable: 'all' | 'core' (slim coding set) | list of tool names. */
+  tools: 'all' | 'core' | string[];
   /** MCP servers to enable. 'all' | 'none' | list of ids. */
   mcp: 'all' | 'none' | string[];
   /** Log level for structured logger. */
@@ -303,7 +303,12 @@ export function loadConfig(): AgentConfig {
     toolRepeatLimit: envInt('AGENT_TOOL_REPEAT_LIMIT', 2),
     temperature: Number(env('AGENT_TEMPERATURE', '0.7')),
     thinking: envBool('AGENT_THINKING', true),
-    tools: envList('AGENT_TOOLS', ['all'])[0] === 'all' ? 'all' : envList('AGENT_TOOLS', []),
+    tools: ((): AgentConfig['tools'] => {
+      const list = envList('AGENT_TOOLS', ['core']);
+      if (list[0] === 'all') return 'all';
+      if (list[0] === 'core') return 'core';
+      return list;
+    })(),
     mcp: mcpSetting(),
     logLevel: env('AGENT_LOG_LEVEL', 'info') as AgentConfig['logLevel'],
     logFile: env('AGENT_LOG_FILE', '.agent/logs/agent.log'),
