@@ -9,6 +9,7 @@ const TEXT_PATTERNS: Array<[RegExp, string]> = [
   [/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, '***'],
   [/\bsk-ant-[A-Za-z0-9_-]{20,}/g, '***'],
   [/\bsk-[A-Za-z0-9_-]{20,}/g, '***'],
+  [/\boc_sk_[A-Za-z0-9_-]{8,}/g, '***'],
   // Authorization headers and bearer tokens, in any casing.
   [/(authorization:\s*(?:bearer|basic)\s+)\S+/gi, '$1***'],
   [/(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1***'],

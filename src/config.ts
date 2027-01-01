@@ -15,6 +15,7 @@ import {
   type OllamaRouterBackend,
   type OllamaRoutingMode,
 } from './ollama-endpoints.js';
+import { DEFAULT_OPENCODE_GO_BASE_URL } from '@nemesis-oss/ollama-sdk';
 
 // Load .env once at import time. `override: false` keeps real shell env wins.
 const envPath = resolve(process.cwd(), '.env');
@@ -22,7 +23,9 @@ if (existsSync(envPath)) {
   dotenv.config({ path: envPath, override: false });
 }
 
-export type ProviderName = 'ollama' | 'openai' | 'anthropic';
+export type ProviderName = 'ollama' | 'openai' | 'anthropic' | 'opencode';
+
+export type OpenCodeRoutingMode = 'free-first' | 'auto' | 'paid';
 
 export interface OllamaEndpointConfig {
   name: string;
@@ -60,6 +63,18 @@ export interface ProviderConfig {
     apiKey?: string;
     baseUrl: string;
     defaultModel: string;
+  };
+  opencode: {
+    apiKeys: string[];
+    baseUrl: string;
+    freeCatalogUrl: string;
+    defaultModel: string;
+    routingMode: OpenCodeRoutingMode;
+    useFreeModels: boolean;
+    models: string[];
+    userAgent: string;
+    maxConcurrentPerKey: number;
+    cooldownMs: number;
   };
 }
 
@@ -152,6 +167,17 @@ function ollamaRoutingMode(): OllamaRoutingMode {
   const v = env('AGENT_OLLAMA_ROUTING', 'local-first').toLowerCase();
   if (v === 'auto' || v === 'cloud-first' || v === 'local-first') return v;
   return 'local-first';
+}
+
+function openCodeRoutingMode(): OpenCodeRoutingMode {
+  const v = env('OPENCODE_ROUTING', 'free-first').toLowerCase();
+  if (v === 'auto' || v === 'paid' || v === 'free-first') return v;
+  return 'free-first';
+}
+
+function loadOpenCodeApiKeys(): string[] {
+  const keys = [env('OPENCODE_API_KEY'), env('OPENCODE_API_KEY_2')].filter(Boolean);
+  return [...new Set(keys)];
 }
 
 const OPENAI_HOST = 'api.openai.com';
@@ -247,6 +273,18 @@ export function loadConfig(): AgentConfig {
         baseUrl: env('ANTHROPIC_BASE_URL', 'https://api.anthropic.com'),
         defaultModel: env('ANTHROPIC_MODEL', 'claude-3-5-sonnet-20241022'),
       },
+      opencode: {
+        apiKeys: loadOpenCodeApiKeys(),
+        baseUrl: env('OPENCODE_BASE_URL', DEFAULT_OPENCODE_GO_BASE_URL),
+        freeCatalogUrl: env('OPENCODE_FREE_CATALOG_URL', 'https://opencode.ai/inference/v1/models'),
+        defaultModel: env('OPENCODE_MODEL', 'auto'),
+        routingMode: openCodeRoutingMode(),
+        useFreeModels: envBool('OPENCODE_USE_FREE_MODELS', true),
+        models: envList('OPENCODE_MODELS', []),
+        userAgent: env('OPENCODE_USER_AGENT', 'agentic-tui/2.0.0'),
+        maxConcurrentPerKey: Math.max(1, envInt('OPENCODE_MAX_CONCURRENT_PER_KEY', 4)),
+        cooldownMs: Math.max(1000, envInt('OPENCODE_COOLDOWN_MS', 60_000)),
+      },
     },
     media: {
       apiKey: env('OPENAI_MEDIA_API_KEY') || sharedOpenAIKey || undefined,
@@ -285,6 +323,7 @@ export function hasCredential(provider: ProviderName, cfg: AgentConfig): boolean
     case 'ollama': return cfg.provider.ollama.endpoints.some((e) => Boolean(e.apiKey)) || true;
     case 'openai': return Boolean(cfg.provider.openai.apiKey);
     case 'anthropic': return Boolean(cfg.provider.anthropic.apiKey);
+    case 'opencode': return cfg.provider.opencode.apiKeys.length > 0;
   }
 }
 

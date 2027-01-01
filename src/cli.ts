@@ -18,7 +18,7 @@
  *        --auto, --yolo (sets AGENT_AUTO for unattended TUI; headless uses higher iteration budget)
  */
 import { runAgent, shutdownAgent, type AgentRunOptions } from './agent.js';
-import { getProviderAsync } from './providers.js';
+import { getProviderAsync, rawOpenCode } from './providers.js';
 import { getToolRegistry } from './toolbox/index.js';
 import { listSessions, loadSession, exportSessionMarkdown, saveSession } from './session.js';
 import { loadConfig } from './config.js';
@@ -55,7 +55,7 @@ SUPERVISOR (orchestration layer — see docs/supervisor/):
   supervisor goals show <id>     One goal's task chain.
 
 OPTIONS (apply to run/repl/batch):
-  -p, --provider <name>   Provider: ollama | openai | anthropic
+  -p, --provider <name>   Provider: ollama | openai | anthropic | opencode
   -m, --model <name>      Override the model
   -p, --max-iter <n>      Max reasoning iterations (default 12)
       --no-stream         Disable streaming (wait for full response)
@@ -318,6 +318,12 @@ async function cmdDoctor(): Promise<number> {
     console.log(`✓ Provider "${provider.name}" initialized`);
     const models = await provider.listModels();
     console.log(`✓ ${models.length} models available: ${models.slice(0, 5).join(', ')}${models.length > 5 ? '...' : ''}`);
+    const oc = rawOpenCode();
+    if (oc) {
+      const free = await oc.listFreeModels();
+      console.log(`✓ OpenCode keys: ${oc.poolStatus().map((s) => `${s.id}(${s.disabled ? 'disabled' : s.coolingDown ? 'cooldown' : 'ready'})`).join(', ')}`);
+      console.log(`✓ OpenCode routing: ${cfg.provider.opencode.routingMode} | free models: ${free.length}`);
+    }
   } catch (e: any) { console.log(`✗ Provider failed: ${e.message}`); }
 
   try {

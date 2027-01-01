@@ -16,6 +16,7 @@ import { loadConfig, parseOpenAIBaseUrl, type AgentConfig, type ProviderName } f
 import { buildOllamaClientOptions } from './ollama-endpoints.js';
 import { log } from './logger.js';
 import { parseTextToolCalls } from './utils/text-tool-calls.js';
+import { OpenCodeProvider } from './opencode-provider.js';
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
@@ -51,6 +52,8 @@ export interface ChatOptions {
   timeoutMs?: number;
   /** Context window size hint. */
   numCtx?: number;
+  /** Optional conversation/subagent session id (used for x-opencode-session affinity). */
+  sessionId?: string;
 }
 
 export interface ChatResult {
@@ -176,7 +179,7 @@ function argumentsJson(args: unknown): string {
  * assistant message just before it. Text-fallback tool calls and sessions saved before ids
  * were kept both take this path.
  */
-function toWireMessages(messages: readonly ChatMessage[]): ChatCompletionMessageParam[] {
+export function toWireMessages(messages: readonly ChatMessage[]): ChatCompletionMessageParam[] {
   const wire: ChatCompletionMessageParam[] = [];
   let unmatched: string[] = [];
   let synthetic = 0;
@@ -221,25 +224,25 @@ function toWireMessages(messages: readonly ChatMessage[]): ChatCompletionMessage
   return wire;
 }
 
-function toWireTool(t: ToolDefinition): ChatCompletionTool {
+export function toWireTool(t: ToolDefinition): ChatCompletionTool {
   return { type: 'function', function: { name: t.function.name, description: t.function.description, parameters: t.function.parameters } };
 }
 
 /** Tool arguments arrive as a JSON string. Keep unparseable text raw so the registry reports the error to the model. */
-function parseArguments(raw: string): unknown {
+export function parseArguments(raw: string): unknown {
   if (!raw.trim()) return {};
   try { return JSON.parse(raw); } catch { return raw; }
 }
 
 /** A tool call as the wire sends it. Non-conforming servers may omit `type` or `arguments`. */
-interface WireToolCall {
+export interface WireToolCall {
   id?: string;
   type?: string;
   function?: { name?: string; arguments?: string };
 }
 
 /** Convert wire tool calls. Calls without a function name are skipped, and custom tool calls are not supported. */
-function toToolCalls(calls: readonly WireToolCall[] | undefined): ToolCall[] | undefined {
+export function toToolCalls(calls: readonly WireToolCall[] | undefined): ToolCall[] | undefined {
   const out: ToolCall[] = [];
   for (const tc of calls ?? []) {
     if (tc.type === 'custom' || !tc.function?.name) continue;
@@ -434,7 +437,17 @@ export function unsupportedProviderError(name: string): Error {
   if (name === 'zai') {
     return new Error('AGENT_PROVIDER=zai was removed. Z.ai is OpenAI-compatible: set AGENT_PROVIDER=openai, OPENAI_BASE_URL=https://api.z.ai/api/paas/v4, OPENAI_API_KEY=<your Z.ai key>, OPENAI_MODEL=glm-4.6.');
   }
-  return new Error(`Unknown AGENT_PROVIDER "${name}". Expected ollama | openai | anthropic.`);
+  return new Error(`Unknown AGENT_PROVIDER "${name}". Expected ollama | openai | anthropic | opencode.`);
+}
+
+function createProvider(name: ProviderName, c: AgentConfig): LLMProvider {
+  switch (name) {
+    case 'ollama': return new OllamaProvider(c);
+    case 'openai': return new OpenAIProvider(c);
+    case 'anthropic': return new AnthropicProvider(c);
+    case 'opencode': return new OpenCodeProvider(c);
+    default: throw unsupportedProviderError(name);
+  }
 }
 
 /** Build (and cache) the active provider. */
@@ -444,25 +457,14 @@ let _providerPromise: Promise<LLMProvider> | null = null;
 export function getProvider(cfg?: AgentConfig): LLMProvider {
   const c = cfg ?? loadConfig();
   if (_provider && _provider.name === c.provider.active) return _provider;
-  switch (c.provider.active) {
-    case 'ollama': _provider = new OllamaProvider(c); return _provider;
-    case 'openai': _provider = new OpenAIProvider(c); return _provider;
-    case 'anthropic': _provider = new AnthropicProvider(c); return _provider;
-    default: throw unsupportedProviderError(c.provider.active);
-  }
+  _provider = createProvider(c.provider.active, c);
+  return _provider;
 }
 
 export async function getProviderAsync(cfg?: AgentConfig): Promise<LLMProvider> {
   const c = cfg ?? loadConfig();
   if (_providerPromise && _provider?.name === c.provider.active) return _providerPromise;
-  _providerPromise = (async () => {
-    switch (c.provider.active) {
-      case 'ollama': return _provider = new OllamaProvider(c);
-      case 'openai': return _provider = new OpenAIProvider(c);
-      case 'anthropic': return _provider = new AnthropicProvider(c);
-      default: throw unsupportedProviderError(c.provider.active);
-    }
-  })();
+  _providerPromise = (async () => createProvider(c.provider.active, c))();
   try {
     _provider = await _providerPromise;
     log.info('LLM provider ready', { provider: _provider.name, model: _provider.defaultModel });
@@ -473,9 +475,19 @@ export async function getProviderAsync(cfg?: AgentConfig): Promise<LLMProvider> 
   }
 }
 
+/** Build an uncached provider override (used when a single run or subagent overrides provider). */
+export function createProviderFor(name: ProviderName, cfg?: AgentConfig): LLMProvider {
+  return createProvider(name, cfg ?? loadConfig());
+}
+
 export function resetProvider(): void { _provider = null; _providerPromise = null; }
 
 /** Get the raw underlying client (for Ollama-specific features like webSearch/webFetch). */
 export function rawOllama(): OllamaClient | null {
   return _provider instanceof OllamaProvider ? _provider.raw : null;
+}
+
+/** Get the active OpenCode provider (for doctor/status inspection). */
+export function rawOpenCode(): OpenCodeProvider | null {
+  return _provider instanceof OpenCodeProvider ? _provider : null;
 }

@@ -292,7 +292,7 @@ test('an unknown AGENT_PROVIDER fails with the list of supported providers', asy
       resetProvider();
       return getProviderAsync(loadConfig());
     }),
-    /Unknown AGENT_PROVIDER "mystery"\. Expected ollama \| openai \| anthropic/,
+    /Unknown AGENT_PROVIDER "mystery"\. Expected ollama \| openai \| anthropic \| opencode/,
   );
 });
 

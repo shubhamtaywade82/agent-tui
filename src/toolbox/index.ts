@@ -15,6 +15,7 @@ import { webTools } from './web.js';
 import { execTools } from './code.js';
 import { ragTools } from './embeddings.js';
 import { fileTools } from './files.js';
+import { subagentTools } from './subagents.js';
 import { calculator, listSkillsTool, readSkillTool, MCP_SERVERS, registerMcp, connectMcpServer, closeMcpServers } from '../tools.js';
 
 export { closeMcpServers };
@@ -55,6 +56,7 @@ export const allLocalTools = [
   ...execTools,
   ...ragTools,
   ...fileTools,
+  ...subagentTools,
 ];
 
 const activeMcpClients: any[] = [];

@@ -7,13 +7,13 @@
  * that can reason, call tools, observe results, and iterate — across Ollama,
  * OpenAI-compatible (including Z.ai GLM), and Anthropic providers.
  */
-import { getProviderAsync, parseTextToolCalls, rawOllama, type LLMProvider, type ChatMessage, type ToolCall, type StreamCallbacks } from './providers.js';
+import { createProviderFor, getProviderAsync, parseTextToolCalls, rawOllama, type LLMProvider, type ChatMessage, type ToolCall, type StreamCallbacks } from './providers.js';
 import { getToolRegistry, closeToolRegistry } from './toolbox/index.js';
 import { resetSkillLookupBudget } from './tools.js';
 import { withUntrustedContentRule } from './prompts.js';
 import { budgetMessages, resolveMessageTokenBudget, truncateToolOutput } from './utils/context.js';
 import { ToolCallLedger } from './utils/tool-loop-guard.js';
-import { loadConfig, type AgentConfig } from './config.js';
+import { loadConfig, type AgentConfig, type ProviderName } from './config.js';
 import {
   createOllamaRunRoutingState,
   maybeEscalateOllamaModel,
@@ -48,6 +48,8 @@ export interface AgentRunOptions {
   onPhase?: (phase: 'thinking' | 'responding' | 'executing-tools' | 'done') => void;
   /** Session id to continue, or undefined for no persistence. */
   sessionId?: string;
+  /** Internal recursion guard for parallel subagents. */
+  subagentDepth?: number;
   /** Optional shared Ollama mid-run routing counters (TUI can pass a ref). */
   ollamaRouting?: OllamaRunRoutingState;
 }
@@ -151,7 +153,10 @@ export async function runAgent(
   opts: AgentRunOptions = {},
 ): Promise<AgentRunResult> {
   const cfg = loadConfig();
-  const provider = await getProviderAsync(cfg);
+  const activeProvider = (opts.provider?.trim() as ProviderName | undefined) ?? cfg.provider.active;
+  const provider = opts.provider && activeProvider !== cfg.provider.active
+    ? createProviderFor(activeProvider, cfg)
+    : await getProviderAsync(cfg);
   const maxIter = opts.maxIterations ?? cfg.maxIterations;
   const metrics = new RunMetrics();
   resetSkillLookupBudget();
@@ -175,8 +180,8 @@ export async function runAgent(
   const routingState = opts.ollamaRouting ?? createOllamaRunRoutingState();
   const runOpts = { ...opts, ollamaRouting: routingState };
 
-  let model = opts.model ?? cfg.provider[cfg.provider.active].defaultModel;
-  if (cfg.provider.active === 'ollama') {
+  let model = opts.model ?? cfg.provider[activeProvider].defaultModel;
+  if (activeProvider === 'ollama') {
     const o = cfg.provider.ollama;
     const ollamaRaw = rawOllama();
     const routerGenerate =
@@ -198,7 +203,12 @@ export async function runAgent(
     }
   }
 
-  const toolDefs = registry ? registry.definitions() : undefined;
+  const rawToolDefs = registry ? registry.definitions() : undefined;
+  const depth = opts.subagentDepth ?? 0;
+  // Block nested subagent spawning at the tool-definition boundary.
+  const toolDefs = depth >= 1 && rawToolDefs
+    ? rawToolDefs.filter((d: { function?: { name?: string }; name?: string }) => (d.function?.name ?? d.name) !== 'run_subagents')
+    : rawToolDefs;
 
   log.info('Agent run starting', { provider: provider.name, model, prompt: userPrompt.slice(0, 80), history: history.length });
 
@@ -217,7 +227,7 @@ export async function runAgent(
     for (let iter = 0; iter < maxIter; iter++) {
       metrics.incIteration();
       routingState.iterations += 1;
-      if (cfg.provider.active === 'ollama') {
+      if (activeProvider === 'ollama') {
         const mid = maybeEscalateOllamaModel(cfg, routingState, model, opts.model);
         if (mid) {
           model = mid.model;
@@ -228,9 +238,9 @@ export async function runAgent(
       opts.onPhase?.('thinking');
 
       const result = opts.noStream
-        ? await provider.chat({ model, messages: budgeted, tools: toolDefs, think: !opts.noThinking, temperature: cfg.temperature, signal: opts.signal })
+        ? await provider.chat({ model, messages: budgeted, tools: toolDefs, think: !opts.noThinking, temperature: cfg.temperature, signal: opts.signal, sessionId: opts.sessionId })
         : await provider.chatStream(
-            { model, messages: budgeted, tools: toolDefs, think: !opts.noThinking, temperature: cfg.temperature, numCtx: cfg.numCtx, signal: opts.signal, timeoutMs: cfg.wallTimeMs },
+            { model, messages: budgeted, tools: toolDefs, think: !opts.noThinking, temperature: cfg.temperature, numCtx: cfg.numCtx, signal: opts.signal, timeoutMs: cfg.wallTimeMs, sessionId: opts.sessionId },
             { onThinking: (d) => { opts.onThinking?.(d); }, onToken: (d) => { opts.onPhase?.('responding'); opts.onToken?.(d); } },
           );
 
@@ -268,9 +278,9 @@ export async function runAgent(
       opts.onPhase?.('thinking');
       log.info('Synthesizing final response after max iterations', { iterations: maxIter });
       const synth = opts.noStream
-        ? await provider.chat({ model, messages: budgetMessages([...messages, { role: 'user', content: 'Provide a final comprehensive response.' }], tokenBudget, ledger.compactionNote()), think: false, signal: opts.signal })
+        ? await provider.chat({ model, messages: budgetMessages([...messages, { role: 'user', content: 'Provide a final comprehensive response.' }], tokenBudget, ledger.compactionNote()), think: false, signal: opts.signal, sessionId: opts.sessionId })
         : await provider.chatStream(
-            { model, messages: budgetMessages([...messages, { role: 'user', content: 'Provide a final comprehensive response.' }], tokenBudget, ledger.compactionNote()), think: false, signal: opts.signal },
+            { model, messages: budgetMessages([...messages, { role: 'user', content: 'Provide a final comprehensive response.' }], tokenBudget, ledger.compactionNote()), think: false, signal: opts.signal, sessionId: opts.sessionId },
             { onToken: (d) => { opts.onPhase?.('responding'); opts.onToken?.(d); } },
           );
       finalContent = synth.content;
