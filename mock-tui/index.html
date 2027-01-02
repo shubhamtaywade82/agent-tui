@@ -1,0 +1,3931 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TERMINA — Agent Operations Cockpit</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/fontsource/css/jetbrains-mono@latest/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/fontsource/css/jetbrains-mono@latest/700.css">
+  <style>
+    :root {
+      --bg0: #030905;
+      --bg1: #07120b;
+      --bg2: #0b1c11;
+      --overlay: #0e2214;
+      --line: #123822;
+      --line2: #1d5c38;
+      --grn: #3dff8b;
+      --grnd: #27a35f;
+      --grnk: #0f5c33;
+      --amb: #ffb02e;
+      --cyn: #39d7ff;
+      --mag: #ff5fd0;
+      --red: #ff4d5e;
+      --blu: #7aa8ff;
+      --vio: #b48bff;
+      --txt: #cfe9d6;
+      --mut: #5f8a70;
+      --dim: #38543f;
+      --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0
+    }
+
+    html,
+    body {
+      height: 100%
+    }
+
+    body {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--txt);
+      background:
+        radial-gradient(1100px 500px at 12% -10%, rgba(61, 255, 139, .07), transparent 60%),
+        radial-gradient(900px 500px at 105% 110%, rgba(255, 176, 46, .05), transparent 60%),
+        radial-gradient(rgba(61, 255, 139, .045) 1px, transparent 1px) 0 0/26px 26px,
+        var(--bg0);
+      overflow: hidden;
+    }
+
+    ::selection {
+      background: var(--grn);
+      color: var(--bg0)
+    }
+
+    button {
+      font-family: inherit;
+      color: inherit
+    }
+
+    input {
+      font-family: inherit
+    }
+
+    :focus-visible {
+      outline: 1px solid var(--amb);
+      outline-offset: 1px
+    }
+
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--line2) var(--bg0)
+    }
+
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px
+    }
+
+    ::-webkit-scrollbar-track {
+      background: var(--bg0);
+      border-left: 1px solid var(--line)
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: linear-gradient(180deg, var(--grnk), var(--line2));
+      border: 2px solid var(--bg0);
+      border-radius: 5px
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--grnd)
+    }
+
+    ::-webkit-scrollbar-corner {
+      background: var(--bg0)
+    }
+
+    #fx {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 70;
+      background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .15) 0 1px, transparent 1px 3px);
+      opacity: .45
+    }
+
+    #fx::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(120% 90% at 50% 45%, transparent 60%, rgba(0, 4, 2, .55) 100%)
+    }
+
+    #fx::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 140px;
+      top: -160px;
+      background: linear-gradient(180deg, transparent, rgba(61, 255, 139, .05), transparent);
+      animation: sweep 13s linear infinite
+    }
+
+    @keyframes sweep {
+      0% {
+        top: -160px
+      }
+
+      100% {
+        top: 110%
+      }
+    }
+
+    #boot {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: #020604;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 22px;
+      transition: opacity .35s
+    }
+
+    #boot.done {
+      opacity: 0;
+      pointer-events: none
+    }
+
+    .boot-logo {
+      color: var(--grn);
+      font-size: clamp(11px, 2.6vw, 17px);
+      line-height: 1.25;
+      text-shadow: 0 0 14px rgba(61, 255, 139, .55);
+      font-weight: 700
+    }
+
+    .boot-sub {
+      color: var(--mut);
+      letter-spacing: .35em;
+      font-size: 10px;
+      margin-top: -14px
+    }
+
+    #bootLines {
+      width: min(560px, 90vw);
+      min-height: 170px;
+      font-size: 11.5px;
+      color: var(--mut)
+    }
+
+    #bootLines .ok {
+      color: var(--grn)
+    }
+
+    #bootSkip {
+      background: none;
+      border: 1px solid var(--line2);
+      color: var(--grnd);
+      padding: 5px 14px;
+      cursor: pointer;
+      font-size: 11px;
+      letter-spacing: .1em
+    }
+
+    #bootSkip:hover {
+      color: var(--grn);
+      box-shadow: 0 0 12px rgba(61, 255, 139, .25)
+    }
+
+    #app {
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      opacity: 0
+    }
+
+    #app.poweron {
+      opacity: 1;
+      animation: crt .34s ease-out
+    }
+
+    @keyframes crt {
+      0% {
+        transform: scaleY(.03);
+        filter: brightness(4)
+      }
+
+      55% {
+        transform: scaleY(1.015)
+      }
+
+      100% {
+        transform: none;
+        filter: none
+      }
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      height: 46px;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--line2);
+      background: linear-gradient(180deg, var(--bg2), var(--bg1));
+      flex: none
+    }
+
+    .brand {
+      font-weight: 700;
+      color: var(--grn);
+      letter-spacing: .14em;
+      font-size: 14px;
+      text-shadow: 0 0 10px rgba(61, 255, 139, .5);
+      white-space: nowrap;
+      animation: flick 7s infinite
+    }
+
+    @keyframes flick {
+
+      0%,
+      97%,
+      100% {
+        opacity: 1
+      }
+
+      98% {
+        opacity: .75
+      }
+
+      99% {
+        opacity: .92
+      }
+    }
+
+    .brand .ver {
+      color: var(--dim);
+      font-size: 9px;
+      letter-spacing: .05em;
+      font-weight: 400;
+      margin-left: 4px
+    }
+
+    .nav {
+      display: flex;
+      gap: 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      min-width: 0
+    }
+
+    .nav::-webkit-scrollbar {
+      display: none
+    }
+
+    .ntab {
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--mut);
+      padding: 6px 11px;
+      font-size: 11px;
+      letter-spacing: .12em;
+      cursor: pointer;
+      white-space: nowrap
+    }
+
+    .ntab sup {
+      color: var(--dim);
+      font-size: 8px;
+      margin-left: 3px
+    }
+
+    .ntab:hover {
+      color: var(--txt)
+    }
+
+    .ntab.active {
+      color: var(--grn);
+      border-bottom-color: var(--grn);
+      text-shadow: 0 0 8px rgba(61, 255, 139, .5);
+      background: rgba(15, 92, 51, .18)
+    }
+
+    .top-right {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap
+    }
+
+    .chip {
+      border: 1px solid var(--line);
+      padding: 2px 8px;
+      font-size: 10.5px;
+      color: var(--txt);
+      background: rgba(11, 28, 17, .6);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px
+    }
+
+    .chip.dim {
+      color: var(--mut)
+    }
+
+    .btnchip {
+      cursor: pointer;
+      color: var(--grnd);
+      border-color: var(--line2);
+      background: transparent;
+      letter-spacing: .06em
+    }
+
+    .btnchip:hover {
+      color: var(--grn);
+      box-shadow: 0 0 10px rgba(61, 255, 139, .2);
+      background: rgba(15, 92, 51, .2)
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+      flex: none
+    }
+
+    .dot.on {
+      background: var(--grn);
+      box-shadow: 0 0 8px var(--grn);
+      animation: pulse 2.2s infinite
+    }
+
+    .dot.run {
+      background: var(--amb);
+      box-shadow: 0 0 8px var(--amb);
+      animation: pulse 1s infinite
+    }
+
+    .dot.ok {
+      background: var(--grn);
+      box-shadow: 0 0 8px var(--grn)
+    }
+
+    .dot.err {
+      background: var(--red);
+      box-shadow: 0 0 8px var(--red)
+    }
+
+    .dot.warn {
+      background: var(--amb);
+      box-shadow: 0 0 8px var(--amb)
+    }
+
+    .dot.mag {
+      background: var(--mag);
+      box-shadow: 0 0 8px var(--mag);
+      animation: pulse .9s infinite
+    }
+
+    .dot.pause {
+      background: var(--cyn);
+      box-shadow: 0 0 8px var(--cyn)
+    }
+
+    .dot.dim {
+      background: var(--dim)
+    }
+
+    @keyframes pulse {
+
+      0%,
+      100% {
+        opacity: 1
+      }
+
+      50% {
+        opacity: .35
+      }
+    }
+
+    .online {
+      color: var(--grn)
+    }
+
+    .sessbar {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      height: 34px;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg1);
+      font-size: 11px;
+      color: var(--mut);
+      flex: none;
+      overflow-x: auto;
+      scrollbar-width: none;
+      white-space: nowrap
+    }
+
+    .sessbar::-webkit-scrollbar {
+      display: none
+    }
+
+    .sess-item b {
+      color: var(--txt);
+      font-weight: 700;
+      margin-left: 4px
+    }
+
+    .sess-item.q {
+      color: var(--amb)
+    }
+
+    .spacer {
+      flex: 1
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border: 1px solid var(--line2);
+      padding: 2px 10px;
+      font-size: 10.5px;
+      letter-spacing: .1em;
+      color: var(--txt);
+      background: var(--bg2)
+    }
+
+    .elapsed b {
+      color: var(--amb)
+    }
+
+    .paneltoggle {
+      display: none
+    }
+
+    .cols {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 242px minmax(0, 1fr) 302px
+    }
+
+    .panel {
+      background: var(--bg1);
+      display: flex;
+      flex-direction: column;
+      min-height: 0
+    }
+
+    #mission {
+      border-right: 1px solid var(--line)
+    }
+
+    #inspector {
+      border-left: 1px solid var(--line)
+    }
+
+    .panel-h {
+      flex: none;
+      padding: 7px 12px;
+      font-size: 10.5px;
+      letter-spacing: .16em;
+      color: var(--grnd);
+      border-bottom: 1px solid var(--line);
+      background: var(--bg2);
+      display: flex;
+      align-items: center
+    }
+
+    .pclose {
+      display: none;
+      margin-left: auto;
+      background: none;
+      border: 1px solid var(--line2);
+      color: var(--mut);
+      width: 22px;
+      height: 22px;
+      cursor: pointer;
+      line-height: 1
+    }
+
+    .pclose:hover {
+      color: var(--red);
+      border-color: var(--red)
+    }
+
+    .panel-b {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 12px 20px;
+      min-height: 0
+    }
+
+    #center {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--bg0)
+    }
+
+    .center-h {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg1)
+    }
+
+    .ctitle {
+      color: var(--amb);
+      font-size: 11px;
+      letter-spacing: .14em;
+      font-weight: 700;
+      text-shadow: 0 0 8px rgba(255, 176, 46, .35);
+      white-space: nowrap
+    }
+
+    .viewtabs {
+      display: flex;
+      gap: 2px
+    }
+
+    .vt {
+      background: none;
+      border: 1px solid var(--line);
+      color: var(--mut);
+      font-size: 10px;
+      letter-spacing: .1em;
+      padding: 3px 9px;
+      cursor: pointer
+    }
+
+    .vt:hover {
+      color: var(--txt)
+    }
+
+    .vt.active {
+      color: var(--cyn);
+      border-color: var(--cyn);
+      background: rgba(57, 215, 255, .08);
+      text-shadow: 0 0 8px rgba(57, 215, 255, .4)
+    }
+
+    #traceFilter {
+      background: var(--bg0);
+      border: 1px solid var(--line2);
+      color: var(--txt);
+      font-size: 11px;
+      padding: 3px 8px;
+      width: 170px
+    }
+
+    #traceFilter::placeholder {
+      color: var(--dim)
+    }
+
+    .center-body {
+      flex: 1;
+      min-height: 0;
+      position: relative
+    }
+
+    .view {
+      display: none;
+      height: 100%
+    }
+
+    .view.active {
+      display: block
+    }
+
+    .scroller {
+      height: 100%;
+      overflow-y: auto;
+      overscroll-behavior: contain
+    }
+
+    #stream,
+    #chat {
+      padding: 14px 16px 60px;
+      max-width: 980px
+    }
+
+    .card {
+      --cardbg: var(--bg1);
+      background: var(--cardbg);
+      border: 1px solid var(--line);
+      border-left: 2px solid var(--line2);
+      padding: 8px 11px;
+      margin-bottom: 9px;
+      cursor: pointer;
+      position: relative;
+      transition: background .12s, border-color .12s
+    }
+
+    .card:hover {
+      --cardbg: var(--bg2);
+      border-color: var(--line2)
+    }
+
+    .card.sel {
+      border-color: var(--grn);
+      border-left-color: var(--grn);
+      box-shadow: 0 0 14px rgba(61, 255, 139, .14), inset 0 0 20px rgba(61, 255, 139, .03)
+    }
+
+    .card.flash {
+      animation: flash 1.1s ease-out
+    }
+
+    @keyframes flash {
+      0% {
+        box-shadow: 0 0 0 2px var(--amb), 0 0 22px rgba(255, 176, 46, .5)
+      }
+
+      100% {
+        box-shadow: none
+      }
+    }
+
+    .card.running {
+      border-left-color: var(--cyn)
+    }
+
+    .card.st-ok,
+    .card.st-completed,
+    .card.st-applied,
+    .card.st-approved,
+    .card.st-passed {
+      border-left-color: var(--grnd)
+    }
+
+    .card.st-fail,
+    .card.st-denied,
+    .card.st-failed,
+    .card.st-interrupted {
+      border-left-color: var(--red)
+    }
+
+    .card.st-fail_expected {
+      border-left-color: var(--amb)
+    }
+
+    .card.st-awaiting {
+      border-left-color: var(--mag);
+      box-shadow: 0 0 16px rgba(255, 95, 208, .12)
+    }
+
+    .card.st-timed_out {
+      border-left-color: var(--amb)
+    }
+
+    .card-h {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap
+    }
+
+    .cglyph {
+      width: 15px;
+      text-align: center;
+      flex: none
+    }
+
+    .card-t {
+      font-weight: 700;
+      color: var(--txt)
+    }
+
+    .card-time {
+      margin-left: auto;
+      color: var(--dim);
+      font-size: 10.5px;
+      white-space: nowrap
+    }
+
+    .card-sub {
+      color: var(--mut);
+      font-size: 11px;
+      margin-top: 2px
+    }
+
+    .card-res {
+      margin-top: 4px;
+      font-size: 11.5px
+    }
+
+    .card-res.good {
+      color: var(--grn)
+    }
+
+    .card-res.bad {
+      color: var(--red)
+    }
+
+    .card-res.warn {
+      color: var(--amb)
+    }
+
+    .cmdline {
+      margin-top: 4px;
+      color: var(--amb);
+      font-size: 11.5px;
+      background: rgba(255, 176, 46, .05);
+      border: 1px dashed rgba(255, 176, 46, .25);
+      padding: 3px 8px;
+      overflow-x: auto;
+      white-space: nowrap
+    }
+
+    .badge {
+      font-size: 9.5px;
+      letter-spacing: .1em;
+      padding: 1px 7px;
+      border: 1px solid;
+      white-space: nowrap
+    }
+
+    .badge.ok {
+      color: var(--grn);
+      border-color: var(--grnk);
+      background: rgba(61, 255, 139, .07)
+    }
+
+    .badge.err {
+      color: var(--red);
+      border-color: rgba(255, 77, 94, .4);
+      background: rgba(255, 77, 94, .07)
+    }
+
+    .badge.warn {
+      color: var(--amb);
+      border-color: rgba(255, 176, 46, .4);
+      background: rgba(255, 176, 46, .07)
+    }
+
+    .badge.info {
+      color: var(--cyn);
+      border-color: rgba(57, 215, 255, .4);
+      background: rgba(57, 215, 255, .07)
+    }
+
+    .badge.mag {
+      color: var(--mag);
+      border-color: rgba(255, 95, 208, .4);
+      background: rgba(255, 95, 208, .07)
+    }
+
+    .badge.vio {
+      color: var(--vio);
+      border-color: rgba(180, 139, 255, .4);
+      background: rgba(180, 139, 255, .07)
+    }
+
+    .badge.dim {
+      color: var(--mut);
+      border-color: var(--line2)
+    }
+
+    .spin {
+      color: var(--cyn);
+      display: inline-block;
+      width: 15px;
+      text-align: center
+    }
+
+    .card-x {
+      background: none;
+      border: none;
+      color: var(--grnd);
+      font-size: 10.5px;
+      cursor: pointer;
+      padding: 3px 0 0;
+      letter-spacing: .05em
+    }
+
+    .card-x:hover {
+      color: var(--grn);
+      text-shadow: 0 0 8px rgba(61, 255, 139, .4)
+    }
+
+    .xbody {
+      margin-top: 7px;
+      border-top: 1px dashed var(--line2);
+      padding-top: 7px
+    }
+
+    .xl {
+      font-size: 9.5px;
+      letter-spacing: .16em;
+      color: var(--mut);
+      margin: 5px 0 3px
+    }
+
+    .xbody pre,
+    .insp-pre {
+      background: var(--bg0);
+      border: 1px solid var(--line);
+      padding: 7px 9px;
+      font-size: 11px;
+      color: var(--txt);
+      overflow-x: auto;
+      max-height: 220px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word
+    }
+
+    .score {
+      font-size: 17px;
+      font-weight: 700;
+      margin-right: 8px
+    }
+
+    .score.good {
+      color: var(--grn);
+      text-shadow: 0 0 10px rgba(61, 255, 139, .45)
+    }
+
+    .score.bad {
+      color: var(--red);
+      text-shadow: 0 0 10px rgba(255, 77, 94, .45)
+    }
+
+    .tui-box {
+      border: 1px solid var(--line2);
+      border-top: none;
+      padding: 10px 11px 9px;
+      margin-top: 10px;
+      position: relative
+    }
+
+    .boxtitle {
+      position: absolute;
+      top: -8px;
+      left: -1px;
+      right: -1px;
+      display: flex;
+      align-items: center;
+      font-size: 11px;
+      line-height: 1;
+      pointer-events: none
+    }
+
+    .bt-t {
+      padding: 0 7px;
+      font-weight: 700;
+      letter-spacing: .12em;
+      font-size: 10px;
+      background: var(--cardbg);
+      white-space: nowrap
+    }
+
+    .bt-fill {
+      flex: 1;
+      height: 1px;
+      margin-right: 2px
+    }
+
+    .card.t-phase {
+      background: none;
+      border: none;
+      border-left: none;
+      padding: 12px 2px 4px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--amb);
+      font-weight: 700;
+      letter-spacing: .1em;
+      font-size: 11.5px;
+      cursor: pointer
+    }
+
+    .card.t-phase:hover {
+      background: none
+    }
+
+    .card.t-phase .ph-fill {
+      flex: 1;
+      border-top: 1px solid rgba(255, 176, 46, .3)
+    }
+
+    .card.t-phase .card-time {
+      color: var(--dim);
+      font-weight: 400
+    }
+
+    .card.t-phase.sel {
+      box-shadow: none;
+      border-bottom: 1px solid var(--amb)
+    }
+
+    .card.t-note,
+    .card.t-skill,
+    .card.t-autoapprove {
+      background: none;
+      border: none;
+      border-left: none;
+      padding: 3px 4px;
+      font-size: 11.5px;
+      color: var(--mut)
+    }
+
+    .card.t-note:hover,
+    .card.t-skill:hover {
+      background: rgba(11, 28, 17, .5)
+    }
+
+    .card.t-note .cause {
+      display: block;
+      border: 1px solid rgba(255, 176, 46, .35);
+      background: rgba(255, 176, 46, .06);
+      color: var(--amb);
+      padding: 7px 10px;
+      margin-top: 2px
+    }
+
+    .card.t-user {
+      border-left-color: var(--grn)
+    }
+
+    .card.t-user .card-t {
+      color: var(--grn)
+    }
+
+    .card.t-assistant {
+      border-left-color: var(--cyn)
+    }
+
+    .card.t-assistant .card-t {
+      color: var(--cyn)
+    }
+
+    .usertext {
+      margin-top: 5px;
+      white-space: pre-wrap;
+      color: var(--txt)
+    }
+
+    .taskrow {
+      display: flex;
+      gap: 8px;
+      align-items: baseline;
+      padding: 2px 0;
+      font-size: 11.5px
+    }
+
+    .taskrow .ti {
+      width: 15px;
+      text-align: center;
+      flex: none
+    }
+
+    .taskrow.done {
+      color: var(--grnd)
+    }
+
+    .taskrow.done .tl {
+      text-decoration: line-through;
+      text-decoration-color: rgba(39, 163, 95, .5)
+    }
+
+    .taskrow.cur {
+      color: var(--cyn)
+    }
+
+    .taskrow.todo {
+      color: var(--mut)
+    }
+
+    .taskrow.blocked {
+      color: var(--red)
+    }
+
+    .workerrow {
+      padding: 5px 0;
+      border-bottom: 1px dashed var(--line)
+    }
+
+    .workerrow:last-child {
+      border-bottom: none
+    }
+
+    .workerhead {
+      display: flex;
+      gap: 8px;
+      align-items: baseline
+    }
+
+    .workerhead .wname {
+      font-weight: 700;
+      color: var(--mag)
+    }
+
+    .workerhead .wrole {
+      color: var(--mut);
+      font-size: 10.5px
+    }
+
+    .workerhead .wstat {
+      margin-left: auto;
+      font-size: 10px
+    }
+
+    .wprog {
+      color: var(--cyn);
+      font-size: 11px;
+      margin-top: 2px
+    }
+
+    .wfind {
+      color: var(--txt);
+      font-size: 11px;
+      margin-top: 2px
+    }
+
+    .wcall {
+      color: var(--mut);
+      font-size: 10.5px;
+      margin-top: 1px
+    }
+
+    .filepath {
+      font-weight: 700;
+      color: var(--vio)
+    }
+
+    .filestats {
+      display: inline-flex;
+      gap: 6px;
+      margin-left: 8px
+    }
+
+    .fs-add {
+      color: var(--grn)
+    }
+
+    .fs-del {
+      color: var(--red)
+    }
+
+    .filesum {
+      color: var(--mut);
+      font-size: 11px;
+      margin-top: 3px
+    }
+
+    .diff {
+      margin-top: 7px;
+      border: 1px solid var(--line);
+      background: var(--bg0);
+      overflow-x: auto;
+      font-size: 11px;
+      max-height: 300px;
+      overflow-y: auto
+    }
+
+    .dl {
+      display: flex;
+      white-space: pre;
+      padding: 0 8px 0 0;
+      min-width: max-content
+    }
+
+    .dl .ln {
+      width: 34px;
+      flex: none;
+      text-align: right;
+      padding-right: 9px;
+      color: var(--dim);
+      user-select: none
+    }
+
+    .dl.add {
+      background: rgba(61, 255, 139, .08);
+      color: var(--grn)
+    }
+
+    .dl.del {
+      background: rgba(255, 77, 94, .08);
+      color: var(--red)
+    }
+
+    .dl.hunk {
+      color: var(--cyn);
+      background: rgba(57, 215, 255, .06)
+    }
+
+    .dl.ctx {
+      color: var(--mut)
+    }
+
+    .appr-action {
+      color: var(--txt);
+      margin-top: 2px
+    }
+
+    .appr-detail {
+      color: var(--amb);
+      font-size: 11px;
+      margin-top: 2px;
+      word-break: break-all
+    }
+
+    .appr-count {
+      color: var(--mut);
+      font-size: 10.5px;
+      margin-top: 6px
+    }
+
+    .appr-count b {
+      color: var(--mag)
+    }
+
+    .appr-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+      flex-wrap: wrap
+    }
+
+    .btn {
+      background: transparent;
+      border: 1px solid var(--line2);
+      color: var(--grnd);
+      font-size: 10.5px;
+      letter-spacing: .08em;
+      padding: 4px 11px;
+      cursor: pointer;
+      transition: all .12s
+    }
+
+    .btn:hover {
+      color: var(--grn);
+      border-color: var(--grn);
+      box-shadow: 0 0 12px rgba(61, 255, 139, .25);
+      background: rgba(15, 92, 51, .2)
+    }
+
+    .btn:active {
+      transform: translateY(1px)
+    }
+
+    .btn.grn {
+      color: var(--grn);
+      border-color: var(--grnd)
+    }
+
+    .btn.grn:hover {
+      background: rgba(61, 255, 139, .14)
+    }
+
+    .btn.cyn {
+      color: var(--cyn);
+      border-color: rgba(57, 215, 255, .45)
+    }
+
+    .btn.cyn:hover {
+      border-color: var(--cyn);
+      box-shadow: 0 0 12px rgba(57, 215, 255, .25);
+      background: rgba(57, 215, 255, .1)
+    }
+
+    .btn.red {
+      color: var(--red);
+      border-color: rgba(255, 77, 94, .45)
+    }
+
+    .btn.red:hover {
+      border-color: var(--red);
+      box-shadow: 0 0 12px rgba(255, 77, 94, .25);
+      background: rgba(255, 77, 94, .1)
+    }
+
+    .btn.amb {
+      color: var(--amb);
+      border-color: rgba(255, 176, 46, .45)
+    }
+
+    .btn.amb:hover {
+      border-color: var(--amb);
+      box-shadow: 0 0 12px rgba(255, 176, 46, .25);
+      background: rgba(255, 176, 46, .1)
+    }
+
+    .btn.big {
+      padding: 6px 15px;
+      font-size: 11px
+    }
+
+    .btn:disabled {
+      opacity: .35;
+      cursor: not-allowed;
+      box-shadow: none
+    }
+
+    .btnrow {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 9px
+    }
+
+    .card.t-summary {
+      border: 3px double var(--grnk);
+      padding: 12px 13px
+    }
+
+    .card.t-summary.cancelled {
+      border-color: rgba(255, 77, 94, .4)
+    }
+
+    .sum-title {
+      color: var(--grn);
+      letter-spacing: .2em;
+      font-weight: 700;
+      font-size: 11px;
+      text-align: center;
+      margin-bottom: 8px
+    }
+
+    .card.t-summary.cancelled .sum-title {
+      color: var(--red)
+    }
+
+    .sum-status {
+      text-align: center;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: .25em;
+      margin-bottom: 10px
+    }
+
+    .sum-status.good {
+      color: var(--grn);
+      text-shadow: 0 0 16px rgba(61, 255, 139, .6)
+    }
+
+    .sum-status.bad {
+      color: var(--red);
+      text-shadow: 0 0 16px rgba(255, 77, 94, .5)
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px 18px;
+      font-size: 11.5px
+    }
+
+    .sg-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px dashed var(--line);
+      padding: 2px 0
+    }
+
+    .sg-item .k {
+      color: var(--mut)
+    }
+
+    .sg-item .v {
+      color: var(--txt);
+      font-weight: 700
+    }
+
+    .sg-item .v.good {
+      color: var(--grn)
+    }
+
+    .sg-item .v.bad {
+      color: var(--red)
+    }
+
+    .cursor {
+      color: var(--grn);
+      animation: blink .8s steps(1) infinite
+    }
+
+    @keyframes blink {
+      50% {
+        opacity: 0
+      }
+    }
+
+    .md {
+      margin-top: 5px;
+      font-size: 12px
+    }
+
+    .md strong {
+      color: var(--grn);
+      font-weight: 700
+    }
+
+    .md code {
+      background: var(--bg0);
+      border: 1px solid var(--line);
+      padding: 0 4px;
+      color: var(--amb);
+      font-size: 11px
+    }
+
+    .mdli {
+      padding-left: 6px;
+      color: var(--txt)
+    }
+
+    .mdpre {
+      background: var(--bg0);
+      border: 1px solid var(--line);
+      padding: 7px 9px;
+      margin: 6px 0;
+      font-size: 11px;
+      overflow-x: auto
+    }
+
+    .msec {
+      margin-bottom: 14px
+    }
+
+    .msec-h {
+      font-size: 9.5px;
+      letter-spacing: .18em;
+      color: var(--grnd);
+      margin-bottom: 5px;
+      display: flex;
+      align-items: center;
+      gap: 6px
+    }
+
+    .msec-h::after {
+      content: '';
+      flex: 1;
+      border-top: 1px solid var(--line)
+    }
+
+    .agentrow,
+    .toolrow {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      padding: 2.5px 0;
+      font-size: 11.5px
+    }
+
+    .agentrow .an {
+      color: var(--txt)
+    }
+
+    .agentrow .ar {
+      color: var(--dim);
+      font-size: 10px
+    }
+
+    .agentrow .as {
+      margin-left: auto;
+      font-size: 10px
+    }
+
+    .toolrow .tn {
+      color: var(--mut)
+    }
+
+    .toolrow .tc {
+      margin-left: auto;
+      color: var(--grnd);
+      font-size: 10.5px
+    }
+
+    .meter {
+      height: 9px;
+      background: var(--bg0);
+      border: 1px solid var(--line2);
+      position: relative;
+      overflow: hidden
+    }
+
+    .meter-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--grnk), var(--grn));
+      box-shadow: 0 0 10px rgba(61, 255, 139, .4);
+      transition: width .4s
+    }
+
+    .meter-fill.amb {
+      background: linear-gradient(90deg, #7a4d00, var(--amb))
+    }
+
+    .meter-fill.cyn {
+      background: linear-gradient(90deg, #0b4a5c, var(--cyn))
+    }
+
+    .meter-lbl {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--mut);
+      margin-top: 3px
+    }
+
+    .kv {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 11px;
+      padding: 2px 0;
+      border-bottom: 1px dashed var(--line)
+    }
+
+    .kv .k {
+      color: var(--mut)
+    }
+
+    .kv .v {
+      color: var(--txt);
+      text-align: right;
+      word-break: break-all
+    }
+
+    .insp-title {
+      font-weight: 700;
+      color: var(--grn);
+      margin: 2px 0 6px;
+      font-size: 12.5px;
+      word-break: break-all
+    }
+
+    .lc {
+      font-size: 10.5px;
+      color: var(--mut);
+      padding: 1.5px 0
+    }
+
+    .lc b {
+      color: var(--cyn);
+      font-weight: 400
+    }
+
+    .placeholder {
+      color: var(--dim);
+      font-size: 11px;
+      padding: 10px 2px;
+      line-height: 1.7
+    }
+
+    .est {
+      color: var(--amb);
+      font-size: 9px;
+      margin-left: 4px
+    }
+
+    .meas {
+      color: var(--grnd);
+      font-size: 9px;
+      margin-left: 4px
+    }
+
+    #trace {
+      padding: 8px 0 60px;
+      font-size: 11.5px
+    }
+
+    .trow {
+      display: grid;
+      grid-template-columns: 96px 56px 132px minmax(0, 1fr) 64px;
+      gap: 8px;
+      padding: 3px 14px;
+      border-bottom: 1px dashed rgba(18, 56, 34, .5);
+      cursor: pointer;
+      align-items: baseline
+    }
+
+    .trow:hover {
+      background: var(--bg2)
+    }
+
+    .trow.sel {
+      background: rgba(15, 92, 51, .25);
+      box-shadow: inset 2px 0 0 var(--grn)
+    }
+
+    .trow.flash {
+      animation: flash 1.1s ease-out
+    }
+
+    .tc.time {
+      color: var(--dim);
+      font-size: 10.5px
+    }
+
+    .tc.seq {
+      color: var(--mut)
+    }
+
+    .tc.kind {
+      font-weight: 700;
+      font-size: 10.5px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap
+    }
+
+    .tc.det {
+      color: var(--txt);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap
+    }
+
+    .tc.dur {
+      color: var(--amb);
+      text-align: right;
+      font-size: 10.5px
+    }
+
+    .chat-user {
+      border-left: 2px solid var(--grn);
+      padding: 7px 12px;
+      margin: 14px 0 8px;
+      background: var(--bg1)
+    }
+
+    .chat-user .ch {
+      color: var(--grn);
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: .12em
+    }
+
+    .chat-asst {
+      border-left: 2px solid var(--cyn);
+      padding: 7px 12px;
+      margin: 8px 0 14px;
+      background: var(--bg1)
+    }
+
+    .chat-asst .ch {
+      color: var(--cyn);
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: .12em
+    }
+
+    .chat-act {
+      margin: 4px 0 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center
+    }
+
+    .chat-act .al {
+      color: var(--dim);
+      font-size: 10px;
+      letter-spacing: .1em
+    }
+
+    .achip {
+      border: 1px solid var(--line2);
+      background: var(--bg1);
+      color: var(--grnd);
+      font-size: 10.5px;
+      padding: 2px 8px;
+      cursor: pointer
+    }
+
+    .achip:hover {
+      color: var(--grn);
+      border-color: var(--grn);
+      box-shadow: 0 0 8px rgba(61, 255, 139, .2)
+    }
+
+    .achip.warn {
+      color: var(--amb);
+      border-color: rgba(255, 176, 46, .4)
+    }
+
+    .achip.mag {
+      color: var(--mag);
+      border-color: rgba(255, 95, 208, .4)
+    }
+
+    .chat-sum {
+      margin: 6px 0 14px 14px;
+      color: var(--mut);
+      font-size: 11px
+    }
+
+    .wgrid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+      padding: 16px
+    }
+
+    .widget {
+      --cardbg: var(--bg1);
+      background: var(--bg1);
+      border: 1px solid var(--line2);
+      border-top: none;
+      padding: 12px 13px;
+      position: relative;
+      margin-top: 8px
+    }
+
+    .big-num {
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--grn);
+      text-shadow: 0 0 14px rgba(61, 255, 139, .45);
+      line-height: 1.2
+    }
+
+    .big-num.amb {
+      color: var(--amb);
+      text-shadow: 0 0 14px rgba(255, 176, 46, .4)
+    }
+
+    .big-num.cyn {
+      color: var(--cyn);
+      text-shadow: 0 0 14px rgba(57, 215, 255, .4)
+    }
+
+    .big-sub {
+      color: var(--mut);
+      font-size: 10.5px;
+      margin-top: 2px
+    }
+
+    .segbar {
+      display: flex;
+      gap: 3px;
+      margin: 8px 0 4px
+    }
+
+    .seg {
+      flex: 1;
+      height: 12px;
+      border: 1px solid var(--line2);
+      background: var(--bg0)
+    }
+
+    .seg.done {
+      background: var(--grnk);
+      box-shadow: inset 0 0 8px rgba(61, 255, 139, .4)
+    }
+
+    .seg.cur {
+      background: rgba(57, 215, 255, .3);
+      animation: pulse 1s infinite
+    }
+
+    .tile-row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap
+    }
+
+    .tile {
+      flex: 1;
+      min-width: 110px;
+      border: 1px solid var(--line);
+      padding: 8px 10px;
+      background: var(--bg0)
+    }
+
+    .tile .tl {
+      font-size: 9.5px;
+      letter-spacing: .14em;
+      color: var(--mut)
+    }
+
+    .obs-sec {
+      padding: 6px 16px 16px;
+      max-width: 1100px
+    }
+
+    .wf-row {
+      display: grid;
+      grid-template-columns: 170px minmax(0, 1fr) 70px;
+      gap: 10px;
+      align-items: center;
+      padding: 3px 0;
+      cursor: pointer;
+      font-size: 11px
+    }
+
+    .wf-row:hover .wf-label {
+      color: var(--grn)
+    }
+
+    .wf-row.sel .wf-label {
+      color: var(--grn);
+      font-weight: 700
+    }
+
+    .wf-label {
+      color: var(--mut);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap
+    }
+
+    .wf-track {
+      height: 14px;
+      background: var(--bg0);
+      border: 1px solid var(--line);
+      position: relative
+    }
+
+    .wf-bar {
+      position: absolute;
+      top: 1px;
+      bottom: 1px;
+      border-radius: 2px;
+      min-width: 3px
+    }
+
+    .wf-bar.running {
+      animation: pulse 1s infinite
+    }
+
+    .wf-dur {
+      color: var(--amb);
+      text-align: right;
+      font-size: 10.5px
+    }
+
+    .legend {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+      font-size: 10px;
+      color: var(--mut)
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px
+    }
+
+    .lg-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      display: inline-block
+    }
+
+    .mixrow {
+      display: grid;
+      grid-template-columns: 130px minmax(0, 1fr) 42px;
+      gap: 10px;
+      align-items: center;
+      font-size: 10.5px;
+      padding: 2px 0
+    }
+
+    .mixrow .mk {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap
+    }
+
+    .mixbar {
+      height: 8px;
+      background: var(--bg0);
+      border: 1px solid var(--line)
+    }
+
+    .mixbar i {
+      display: block;
+      height: 100%
+    }
+
+    .spark {
+      width: 100%;
+      height: 74px;
+      display: block
+    }
+
+    .polrow {
+      display: flex;
+      align-items: baseline;
+      gap: 9px;
+      padding: 6px 0;
+      border-bottom: 1px dashed var(--line);
+      cursor: pointer
+    }
+
+    .polrow:hover .pl {
+      color: var(--txt)
+    }
+
+    .toggle {
+      background: none;
+      border: none;
+      color: var(--dim);
+      font-size: 12px;
+      cursor: pointer;
+      padding: 0;
+      flex: none
+    }
+
+    .toggle.on {
+      color: var(--grn);
+      text-shadow: 0 0 8px rgba(61, 255, 139, .5)
+    }
+
+    .pl {
+      font-size: 11.5px;
+      color: var(--mut)
+    }
+
+    .pd {
+      font-size: 10px;
+      color: var(--dim);
+      margin-top: 1px
+    }
+
+    .roster {
+      width: 100%;
+      font-size: 11px;
+      border-collapse: collapse
+    }
+
+    .roster td {
+      padding: 3px 6px;
+      border-bottom: 1px dashed var(--line)
+    }
+
+    .roster .rh {
+      color: var(--mut);
+      font-size: 9.5px;
+      letter-spacing: .12em
+    }
+
+    .hash {
+      color: var(--cyn);
+      font-weight: 700;
+      letter-spacing: .08em
+    }
+
+    .inputbar {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 54px;
+      padding: 0 14px;
+      border-top: 1px solid var(--line2);
+      background: linear-gradient(0deg, var(--bg2), var(--bg1))
+    }
+
+    .prompt {
+      color: var(--grn);
+      font-weight: 700;
+      font-size: 15px;
+      text-shadow: 0 0 10px rgba(61, 255, 139, .6);
+      animation: blink 1.4s steps(1) infinite
+    }
+
+    #msg {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      color: var(--txt);
+      font-size: 12.5px;
+      caret-color: var(--grn);
+      padding: 8px 0
+    }
+
+    #msg:focus {
+      outline: none
+    }
+
+    #msg::placeholder {
+      color: var(--dim)
+    }
+
+    #msg:disabled {
+      opacity: .5
+    }
+
+    .sendbtn {
+      background: rgba(15, 92, 51, .25);
+      border: 1px solid var(--grnd);
+      color: var(--grn);
+      font-size: 11px;
+      letter-spacing: .1em;
+      padding: 6px 14px;
+      cursor: pointer;
+      white-space: nowrap
+    }
+
+    .sendbtn:hover {
+      box-shadow: 0 0 14px rgba(61, 255, 139, .3);
+      background: rgba(15, 92, 51, .45)
+    }
+
+    .hints {
+      color: var(--dim);
+      font-size: 10px;
+      white-space: nowrap
+    }
+
+    #scrim {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 8, 4, .65);
+      z-index: 40;
+      display: none
+    }
+
+    #scrim.show {
+      display: block
+    }
+
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      background: rgba(2, 8, 4, .7);
+      padding: 10vh 16px 16px
+    }
+
+    .modal.open {
+      display: flex
+    }
+
+    .modal-box {
+      background: var(--bg1);
+      border: 1px solid var(--grnd);
+      box-shadow: 0 0 40px rgba(61, 255, 139, .18), 0 20px 60px rgba(0, 0, 0, .6);
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      max-height: 78vh
+    }
+
+    .pal-box {
+      max-width: 560px
+    }
+
+    .art-box {
+      max-width: 860px
+    }
+
+    .modal-h {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--line2);
+      color: var(--grn);
+      font-size: 11px;
+      letter-spacing: .14em;
+      font-weight: 700;
+      background: var(--bg2)
+    }
+
+    .modal-h .pclose {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center
+    }
+
+    #palInput {
+      background: var(--bg0);
+      border: none;
+      border-bottom: 1px solid var(--line);
+      color: var(--txt);
+      font-size: 13px;
+      padding: 11px 14px;
+      caret-color: var(--grn)
+    }
+
+    #palInput:focus {
+      outline: none
+    }
+
+    #palList {
+      overflow-y: auto;
+      max-height: 46vh;
+      padding: 6px
+    }
+
+    .pal-item {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      width: 100%;
+      text-align: left;
+      background: none;
+      border: none;
+      border-left: 2px solid transparent;
+      color: var(--txt);
+      font-size: 12px;
+      padding: 7px 10px;
+      cursor: pointer
+    }
+
+    .pal-item .ph {
+      margin-left: auto;
+      color: var(--dim);
+      font-size: 10px
+    }
+
+    .pal-item.active {
+      background: rgba(15, 92, 51, .3);
+      border-left-color: var(--grn);
+      color: var(--grn)
+    }
+
+    .pal-item.disabled {
+      opacity: .35;
+      cursor: not-allowed
+    }
+
+    .pal-foot {
+      padding: 6px 12px;
+      border-top: 1px solid var(--line);
+      color: var(--dim);
+      font-size: 10px
+    }
+
+    .art-body {
+      padding: 12px 14px;
+      overflow: auto;
+      font-size: 11.5px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--txt);
+      flex: 1;
+      min-height: 120px
+    }
+
+    #toasts {
+      position: fixed;
+      right: 16px;
+      bottom: 64px;
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: flex-end
+    }
+
+    .toast {
+      background: rgba(11, 28, 17, .96);
+      border: 1px solid var(--line2);
+      border-left: 3px solid var(--grn);
+      padding: 8px 13px;
+      font-size: 11.5px;
+      color: var(--txt);
+      box-shadow: 0 0 18px rgba(61, 255, 139, .15);
+      animation: tin .2s ease-out;
+      cursor: pointer;
+      max-width: 320px
+    }
+
+    .toast.err {
+      border-left-color: var(--red);
+      box-shadow: 0 0 18px rgba(255, 77, 94, .15)
+    }
+
+    .toast.info {
+      border-left-color: var(--cyn);
+      box-shadow: 0 0 18px rgba(57, 215, 255, .15)
+    }
+
+    .toast.warn {
+      border-left-color: var(--amb);
+      box-shadow: 0 0 18px rgba(255, 176, 46, .15)
+    }
+
+    @keyframes tin {
+      from {
+        transform: translateX(20px);
+        opacity: 0
+      }
+
+      to {
+        transform: none;
+        opacity: 1
+      }
+    }
+
+    @media (max-width:1199px) {
+      .cols {
+        grid-template-columns: 242px minmax(0, 1fr)
+      }
+
+      #inspector {
+        position: fixed;
+        top: 80px;
+        bottom: 54px;
+        right: 0;
+        width: min(340px, 92vw);
+        z-index: 45;
+        transform: translateX(105%);
+        transition: transform .22s;
+        border-left: 1px solid var(--grnd);
+        box-shadow: -12px 0 40px rgba(0, 0, 0, .5)
+      }
+
+      #inspector.open {
+        transform: none
+      }
+
+      #inspector .pclose {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center
+      }
+
+      .paneltoggle.ins {
+        display: inline-flex
+      }
+    }
+
+    @media (max-width:899px) {
+      .cols {
+        grid-template-columns: minmax(0, 1fr)
+      }
+
+      #mission {
+        position: fixed;
+        top: 80px;
+        bottom: 54px;
+        left: 0;
+        width: min(300px, 88vw);
+        z-index: 45;
+        transform: translateX(-105%);
+        transition: transform .22s;
+        border-right: 1px solid var(--grnd);
+        box-shadow: 12px 0 40px rgba(0, 0, 0, .5)
+      }
+
+      #mission.open {
+        transform: none
+      }
+
+      #mission .pclose {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center
+      }
+
+      .paneltoggle.mis {
+        display: inline-flex
+      }
+
+      .hints {
+        display: none
+      }
+
+      .sess-item.opt {
+        display: none
+      }
+
+      .top-right .chip.dim {
+        display: none
+      }
+
+      .brand .ver {
+        display: none
+      }
+
+      #evtCount {
+        display: none
+      }
+
+      .ctitle {
+        font-size: 10px;
+        letter-spacing: .08em
+      }
+
+      #traceFilter {
+        width: 110px
+      }
+
+      #stream,
+      #chat {
+        padding: 12px 10px 60px
+      }
+
+      .trow {
+        grid-template-columns: 70px 44px 100px minmax(0, 1fr) 52px;
+        padding: 3px 8px;
+        font-size: 10.5px
+      }
+
+      .tc.time {
+        font-size: 9px
+      }
+
+      .wf-row {
+        grid-template-columns: 110px minmax(0, 1fr) 58px
+      }
+
+      .summary-grid {
+        grid-template-columns: 1fr
+      }
+    }
+
+    @media (prefers-reduced-motion:reduce) {
+
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        transition: none !important
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="fx"></div>
+
+  <div id="boot">
+    <pre class="boot-logo">╔╦╗ ╔═╗ ╦═╗ ╔╦╗ ╦ ╔╗╔ ╔═╗
+ ║  ║╣  ╠╦╝ ║║║ ║ ║║║ ╠═╣
+ ╩  ╚═╝ ╩╚═ ╩ ╩ ╩ ╝╚╝ ╩ ╩</pre>
+    <div class="boot-sub">AGENT OPERATIONS COCKPIT</div>
+    <div id="bootLines"></div>
+    <button id="bootSkip" data-act="boot_skip">[ SKIP ▸ ]</button>
+  </div>
+
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">⚡ TERMINA<span class="ver">v2.4</span></div>
+      <nav class="nav" id="nav" aria-label="views">
+        <button class="ntab" data-act="nav" data-view="chat">CHAT<sup>1</sup></button>
+        <button class="ntab active" data-act="nav" data-view="activity">ACTIVITY<sup>2</sup></button>
+        <button class="ntab" data-act="nav" data-view="genui">GENUI<sup>3</sup></button>
+        <button class="ntab" data-act="nav" data-view="observatory">OBSERVATORY<sup>4</sup></button>
+        <button class="ntab" data-act="nav" data-view="supervisor">SUPERVISOR<sup>5</sup></button>
+      </nav>
+      <div class="top-right">
+        <span class="chip dim" id="ping">mcp 14ms</span>
+        <span class="chip dim">MCP 7/7</span>
+        <button class="chip btnchip" id="sndBtn" data-act="snd" aria-pressed="true">SND ▣ ON</button>
+        <span class="chip" id="clock">--:--:--</span>
+        <span class="chip online"><span class="dot on"></span>ONLINE</span>
+      </div>
+    </header>
+
+    <div class="sessbar">
+      <span class="sess-item">SESSION<b>rails-auth-fix</b></span>
+      <span class="sess-item">RUN<b id="sessRun">#A102</b></span>
+      <span class="sess-item opt">PROVIDER<b>OpenCode</b></span>
+      <span class="sess-item opt">MODEL<b>auto</b></span>
+      <span class="sess-item" id="sessPlan"></span>
+      <span class="sess-item q" id="sessQueue" hidden></span>
+      <span class="spacer"></span>
+      <button class="chip btnchip paneltoggle mis" data-act="mission_toggle">MISSION</button>
+      <button class="chip btnchip paneltoggle ins" data-act="inspector_toggle">INSPECT</button>
+      <span class="status-pill" id="sessStatus"><span class="dot run"></span>BOOTING</span>
+      <span class="sess-item elapsed">⏱<b id="sessElapsed">00:00</b></span>
+    </div>
+
+    <main class="cols">
+      <aside class="panel" id="mission">
+        <div class="panel-h">┤ MISSION ├<button class="pclose" data-act="panel_close" data-panel="mission"
+            aria-label="close">✕</button></div>
+        <div class="panel-b" id="missionBody"></div>
+      </aside>
+
+      <section id="center">
+        <div class="center-h">
+          <span class="ctitle" id="centerTitle">┤ ACTIVITY TRANSCRIPT ├</span>
+          <span class="viewtabs" id="modeTabs">
+            <button class="vt active" id="vtTimeline" data-act="mode" data-mode="timeline">TIMELINE</button>
+            <button class="vt" id="vtTrace" data-act="mode" data-mode="trace">TRACE</button>
+          </span>
+          <span class="spacer"></span>
+          <input id="traceFilter" placeholder="filter events…" hidden autocomplete="off">
+          <button class="chip btnchip" id="followBtn" data-act="follow">FOLLOW ▣</button>
+          <span class="chip dim" id="evtCount">0 evt</span>
+        </div>
+        <div class="center-body">
+          <div class="view active" id="vStream">
+            <div class="scroller" id="streamScroll">
+              <div id="stream"></div>
+            </div>
+          </div>
+          <div class="view" id="vChat">
+            <div class="scroller" id="chatScroll">
+              <div id="chat"></div>
+            </div>
+          </div>
+          <div class="view" id="vTrace">
+            <div class="scroller" id="traceScroll">
+              <div id="trace"></div>
+            </div>
+          </div>
+          <div class="view scroller" id="vGenui">
+            <div id="genui"></div>
+          </div>
+          <div class="view scroller" id="vObs">
+            <div id="obs"></div>
+          </div>
+          <div class="view scroller" id="vSup">
+            <div id="sup"></div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="panel" id="inspector">
+        <div class="panel-h">┤ EVENT INSPECTOR ├<button class="pclose" data-act="panel_close" data-panel="inspector"
+            aria-label="close">✕</button></div>
+        <div class="panel-b" id="inspectorBody"></div>
+      </aside>
+    </main>
+
+    <footer class="inputbar">
+      <span class="prompt">❯</span>
+      <input id="msg" placeholder="Type a message… try: show the diff · re-run tests · explain the root cause" disabled
+        autocomplete="off">
+      <button class="sendbtn" id="sendBtn" data-act="send">⏎ SEND</button>
+      <button class="chip btnchip" data-act="pal_open" title="command palette">^K</button>
+      <span class="hints">^K commands · 1–5 views · T trace · F follow · P pause</span>
+    </footer>
+  </div>
+
+  <div id="scrim" data-act="scrim"></div>
+
+  <div class="modal" id="palette" role="dialog" aria-label="command palette">
+    <div class="modal-box pal-box">
+      <div class="modal-h">┤ COMMAND PALETTE ├<span class="spacer"></span><button class="pclose" data-act="pal_close"
+          aria-label="close">✕</button></div>
+      <input id="palInput" placeholder="type a command…" autocomplete="off">
+      <div id="palList"></div>
+      <div class="pal-foot">↑↓ navigate · ⏎ run · esc close</div>
+    </div>
+  </div>
+
+  <div class="modal" id="artifact" role="dialog" aria-label="artifact output">
+    <div class="modal-box art-box">
+      <div class="modal-h"><span id="artTitle">OUTPUT</span><span class="spacer"></span>
+        <button class="chip btnchip" data-act="art_copy">COPY</button>
+        <button class="chip btnchip" data-act="art_dl">⤓ .TXT</button>
+        <button class="pclose" data-act="art_close" aria-label="close">✕</button>
+      </div>
+      <pre id="artBody" class="art-body"></pre>
+    </div>
+  </div>
+
+  <div id="toasts" aria-live="polite"></div>
+
+  <script>
+    'use strict';
+    /* ================= helpers ================= */
+    const $ = s => document.querySelector(s);
+    const $$ = s => Array.from(document.querySelectorAll(s));
+    const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const pad = (n, l) => String(n).padStart(l || 2, '0');
+    const fmtT = ts => { const d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); };
+    const fmtTms = ts => fmtT(ts) + '.' + pad(new Date(ts).getMilliseconds(), 3);
+    const fmtDur = ms => ms == null ? '—' : (ms < 1000 ? Math.round(ms) + 'ms' : (ms / 1000).toFixed(2) + 's');
+    const fmtClk = ms => pad(Math.floor(ms / 60000)) + ':' + pad(Math.floor(ms / 1000) % 60);
+    const num = n => Number(n || 0).toLocaleString('en-US');
+    const uid = p => p + '_' + Math.random().toString(36).slice(2, 7);
+    const RM = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const CAT_COLORS = { fs: '#3dff8b', search: '#7aa8ff', shell: '#ffb02e', verification: '#39d7ff', subagent: '#ff5fd0', file: '#b48bff', mcp: '#27a35f' };
+    const KIND_COLORS = { 'user': '#3dff8b', 'user.message': '#3dff8b', 'assistant.start': '#39d7ff', 'assistant.complete': '#39d7ff', 'run.started': '#ffb02e', 'run.completed': '#3dff8b', 'run.cancelled': '#ff4d5e', 'plan.created': '#27a35f', 'plan.update': '#27a35f', 'phase': '#ffb02e', 'skill.loaded': '#b48bff', 'tool.requested': '#27a35f', 'tool.started': '#39d7ff', 'tool.completed': '#3dff8b', 'tool.failed': '#ff4d5e', 'subagent.spawned': '#ff5fd0', 'subagent.progress': '#ff5fd0', 'subagent.completed': '#ff5fd0', 'synthesis': '#ffb02e', 'file.proposed': '#b48bff', 'file.applied': '#b48bff', 'approval.requested': '#ff5fd0', 'approval.resolved': '#ff5fd0', 'approval.auto': '#27a35f', 'usage': '#7aa8ff', 'model.route': '#7aa8ff', 'context.update': '#7aa8ff', 'note': '#5f8a70', 'error': '#ff4d5e', 'turn.started': '#5f8a70', 'turn.completed': '#5f8a70' };
+    const kindColor = ev => KIND_COLORS[ev.kind] || '#5f8a70';
+
+    /* ================= seeded content ================= */
+    const USER_PROMPT = 'Analyze this Rails application, identify failing RSpec tests, fix the underlying problem and verify the changes. Do not modify unrelated functionality.';
+
+    const DIFF_TEXT = [
+      '--- a/app/services/token_validator.rb',
+      '+++ b/app/services/token_validator.rb',
+      '@@ -38,11 +38,15 @@ module Auth',
+      '   def expired?(token)',
+      '-    token.expires_at < Time.current',
+      '+    # Treat the exact expiration instant as expired so the',
+      '+    # boundary matches the contract asserted in auth_spec.rb.',
+      '+    token.expires_at <= Time.current',
+      '   end',
+      ' ',
+      '   def validate!(token)',
+      '-    raise TokenExpired if expired?(token)',
+      '-    raise TokenInvalid unless signature_ok?(token)',
+      '+    raise TokenExpired, "token expired at #{token.expires_at.iso8601}" if expired?(token)',
+      '+    raise TokenInvalid, "signature mismatch" unless signature_ok?(token)',
+      '+',
+      '+    token',
+      '   rescue ArgumentError => e',
+      '-    raise TokenInvalid, e.message',
+      '+    raise TokenInvalid, "malformed timestamp: #{e.message}"',
+      '   end'
+    ].join('\n');
+    function diffStats(d) { let a = 0, r = 0; d.split('\n').forEach(l => { if (l[0] === '+' && l.slice(0, 3) !== '+++') a++; else if (l[0] === '-' && l.slice(0, 3) !== '---') r++; }); return { add: a, del: r }; }
+    const DS = diffStats(DIFF_TEXT);
+
+    const OUT = {
+      tree: '$ list_tree .\n\nmy-rails-app/\n├── app/\n│   ├── controllers/  (9 files)\n│   ├── models/       (14 files)\n│   └── services/     (6 files)\n│       ├── token_validator.rb\n│       ├── token_issuer.rb\n│       └── session_store.rb\n├── spec/\n│   ├── requests/auth_spec.rb\n│   ├── services/token_validator_spec.rb\n│   └── ... (31 files)\n├── config/  (12 files)\n└── Gemfile.lock\n\n146 files · 18 directories · scanned in 214ms',
+      grep: '$ grep -rn "expires_at" app spec\n\napp/services/token_validator.rb:41:    token.expires_at < Time.current\napp/services/token_validator.rb:57:    return if token.expires_at.nil?\napp/services/token_issuer.rb:22:      expires_at: TTL.from_now\napp/services/token_issuer.rb:31:      expires_at: refresh_window.from_now\napp/models/auth_token.rb:18:  validates :expires_at, presence: true\nspec/requests/auth_spec.rb:84:    let(:expires_at) { Time.current }\nspec/requests/auth_spec.rb:88:    expect(response).to have_http_status(:unauthorized)\nspec/requests/auth_spec.rb:104:    expect(validator.expired?(token)).to be(true)\n\n8 references in 5 files · 168ms',
+      read: '$ read_files (4 paths)\n\n✓ app/services/token_validator.rb        72 lines\n✓ app/services/token_issuer.rb           48 lines\n✓ spec/requests/auth_spec.rb            131 lines\n✓ spec/services/token_validator_spec.rb  96 lines\n\n4 files · 347 lines · 183ms',
+      rspecFail: '$ bundle exec rspec spec/requests/auth_spec.rb\n\nRandomized with seed 40217\n\n..FF......\n\nFailures:\n\n  1) Auth token expiration boundary rejects a token at the exact expiry instant\n     Failure/Error: expect(response).to have_http_status(:unauthorized)\n       expected #<Response status=200> to be unauthorized\n     # ./spec/requests/auth_spec.rb:88\n\n  2) Auth token expiration boundary treats expires_at == now as expired\n     Failure/Error: expect(validator.expired?(token)).to be(true)\n       expected true\n            got false\n     # ./spec/requests/auth_spec.rb:104\n\nFinished in 3.42 seconds (files took 0.61 seconds to load)\n12 examples, 2 failures\n\nFailed examples:\n\nrspec ./spec/requests/auth_spec.rb:88\nrspec ./spec/requests/auth_spec.rb:104\n\nexit code: 1',
+      rspecPass: '$ bundle exec rspec spec/requests/auth_spec.rb\n\nRandomized with seed 51882\n\n............\n\nFinished in 2.84 seconds (files took 0.58 seconds to load)\n12 examples, 0 failures\n\nexit code: 0',
+      rubo: '$ bundle exec rubocop app/services/token_validator.rb\n\nInspecting 1 file\n.\n\n1 file inspected, no offenses detected\n\nexit code: 0'
+    };
+
+    const ASST_MAIN = [
+      'Fixed the token expiration boundary issue.',
+      '',
+      '**Changed**',
+      '- `app/services/token_validator.rb` — expiration comparison is now inclusive (`<=`), with explicit error messages preserved for invalid signatures and malformed timestamps.',
+      '',
+      '**Verification**',
+      '- RSpec: **12 examples, 0 failures** (2.84s)',
+      '- RuboCop: **no offenses detected** (0.91s)',
+      '',
+      'The two failing boundary specs now pass because a token expiring exactly `Time.current` is treated as expired, matching the contract in `auth_spec.rb`. No unrelated files were modified.'
+    ].join('\n');
+
+    /* ================= state ================= */
+    const SAVE_KEY = 'termina.session.v1';
+    function freshMetrics() { return { inTok: 0, outTok: 0, ctx: 0, ctxPeak: 0, tools: 0, turns: 0, files: 0, testsPass: 0, testsFail: 0, errors: 0, perTurn: [], toolCounts: { fs: 0, search: 0, shell: 0, mcp: 0 } }; }
+    const S = {
+      view: 'activity', traceMode: false, follow: true, tailing: false, sound: true, paused: false, prevStatus: null,
+      status: 'booting', booted: false, replaying: false,
+      seq: 0, hash: 0, journal: [], acts: new Map(), order: [], cardEls: new Map(),
+      plan: [], agents: {}, metrics: freshMetrics(), kindCounts: {},
+      selected: null, approval: null, apprCounter: 0, sessionAllow: false,
+      policies: { approveWrites: true, approveShell: false, progressNotes: true },
+      queue: [], turn: 1, runNum: 102, runId: 'run_01HXYZ',
+      elapsed: 0, lastTick: 0, simNow: 0, simEnd: 0,
+      buckets: new Array(60).fill(0), bucketCur: 0,
+      traceBuilt: false, traceStale: true, traceFilter: '',
+      savedMeta: null, artText: '', artName: 'output', palIdx: 0, palItems: []
+    };
+    const D = { mission: 1, insp: 1, sess: 1, chat: 1 };
+    const hashStep = (h, ev) => ((h * 31 + ev.seq + ev.kind.length * 7) >>> 0);
+    const hashHex = () => pad(S.hash.toString(16).toUpperCase(), 8);
+
+    /* ================= sound ================= */
+    const Sound = {
+      ctx: null,
+      ensure() {
+        if (!this.ctx) { try { const AC = window.AudioContext || window.webkitAudioContext; if (AC) this.ctx = new AC(); } catch (e) { } }
+        if (this.ctx && this.ctx.state === 'suspended') { this.ctx.resume(); }
+      },
+      tone(f, d, type, g, when) {
+        const c = this.ctx; if (!c) return;
+        const t = c.currentTime + (when || 0);
+        const o = c.createOscillator(), gn = c.createGain();
+        o.type = type || 'sine'; o.frequency.setValueAtTime(f, t);
+        gn.gain.setValueAtTime(0.0001, t);
+        gn.gain.exponentialRampToValueAtTime(g || 0.03, t + 0.008);
+        gn.gain.exponentialRampToValueAtTime(0.0001, t + d);
+        o.connect(gn); gn.connect(c.destination); o.start(t); o.stop(t + d + 0.05);
+      },
+      play(name) {
+        if (!S.sound || S.replaying) return; this.ensure(); if (!this.ctx) return;
+        switch (name) {
+          case 'start': this.tone(180, .25, 'sawtooth', .018); this.tone(360, .2, 'sine', .02, .07); break;
+          case 'tool': this.tone(880, .06, 'sine', .02); break;
+          case 'toolFail': this.tone(220, .12, 'square', .026); this.tone(160, .16, 'square', .026, .09); break;
+          case 'approve': this.tone(660, .09, 'sine', .028); this.tone(990, .12, 'sine', .028, .08); break;
+          case 'ok': this.tone(700, .07, 'sine', .022); break;
+          case 'success': this.tone(523, .12, 'sine', .028); this.tone(659, .12, 'sine', .028, .1); this.tone(784, .22, 'sine', .032, .2); break;
+          case 'cancel': this.tone(140, .3, 'sawtooth', .026); break;
+          case 'click': this.tone(1200, .025, 'square', .01); break;
+        }
+      }
+    };
+    document.addEventListener('pointerdown', () => Sound.ensure(), { once: true });
+    document.addEventListener('keydown', () => Sound.ensure(), { once: true });
+
+    /* ================= dom ================= */
+    const DOM = {
+      boot: $('#boot'), bootLines: $('#bootLines'), app: $('#app'),
+      clock: $('#clock'), ping: $('#ping'), sndBtn: $('#sndBtn'),
+      sessRun: $('#sessRun'), sessPlan: $('#sessPlan'), sessQueue: $('#sessQueue'), sessStatus: $('#sessStatus'), sessElapsed: $('#sessElapsed'),
+      mission: $('#mission'), missionBody: $('#missionBody'), inspector: $('#inspector'), inspectorBody: $('#inspectorBody'),
+      centerTitle: $('#centerTitle'), modeTabs: $('#modeTabs'), vtTimeline: $('#vtTimeline'), vtTrace: $('#vtTrace'),
+      traceFilter: $('#traceFilter'), followBtn: $('#followBtn'), evtCount: $('#evtCount'),
+      vStream: $('#vStream'), vChat: $('#vChat'), vTrace: $('#vTrace'), vGenui: $('#vGenui'), vObs: $('#vObs'), vSup: $('#vSup'),
+      streamScroll: $('#streamScroll'), stream: $('#stream'), chatScroll: $('#chatScroll'), chat: $('#chat'), traceScroll: $('#traceScroll'), trace: $('#trace'),
+      genui: $('#genui'), obs: $('#obs'), sup: $('#sup'),
+      msg: $('#msg'), palette: $('#palette'), palInput: $('#palInput'), palList: $('#palList'),
+      artifact: $('#artifact'), artTitle: $('#artTitle'), artBody: $('#artBody'),
+      toasts: $('#toasts'), scrim: $('#scrim')
+    };
+
+    /* ================= render helpers ================= */
+    function boxTitle(label, color) {
+      return '<div class="boxtitle" style="color:' + color + '"><span>┌─</span><span class="bt-t" style="color:' + color + '">' + esc(label) + '</span><span class="bt-fill" style="background:' + color + '"></span><span>─┐</span></div>';
+    }
+    const SPIN = '<span class="spin">⠋</span>';
+    function glyph(st) {
+      const m = {
+        requested: '○', running: SPIN, streaming: SPIN, ok: '✓', completed: '✓', done: '✓', applied: '✓', approved: '✓', passed: '✓', auto: '✓',
+        fail: '✗', failed: '✗', fail_expected: '✗', denied: '✗', blocked: '✗', interrupted: '⊘',
+        proposed: '✎', awaiting: '⚠', timed_out: '⏱', cancelled: '⊘', allow_once: '✓', allow_session: '✓', todo: '○', cur: SPIN, queued: '⏳', spawned: '◌'
+      };
+      return m[st] || '·';
+    }
+    function badge(txt, tone) { return '<span class="badge ' + tone + '">' + esc(txt) + '</span>'; }
+    function statusBadge(a) {
+      const map = {
+        requested: ['VALIDATING', 'info'], running: ['RUNNING', 'info'], ok: ['COMPLETED', 'ok'], completed: ['COMPLETED', 'ok'],
+        fail: ['FAILED', 'err'], failed: ['FAILED', 'err'], fail_expected: ['FAILURES REPRODUCED', 'warn'], interrupted: ['INTERRUPTED', 'err'],
+        proposed: ['PROPOSED', 'vio'], applied: ['APPLIED', 'ok'], awaiting: ['AWAITING OPERATOR', 'mag'],
+        allow_once: ['ALLOWED ONCE', 'ok'], allow_session: ['ALLOWED · SESSION', 'ok'], denied: ['DENIED', 'err'], timed_out: ['TIMED OUT', 'warn'], cancelled: ['CANCELLED', 'err'], auto: ['AUTO', 'ok']
+      };
+      const b = map[a.status]; return b ? badge(b[0], b[1]) : '';
+    }
+    function md(src) {
+      const blocks = [];
+      let s = String(src || '');
+      s = s.replace(/\x60\x60\x60([\s\S]*?)\x60\x60\x60/g, (m, c) => { blocks.push('<pre class="mdpre">' + esc(c.replace(/^[a-z]+\n/, '').trim()) + '</pre>'); return '\u0000' + (blocks.length - 1) + '\u0000'; });
+      s = esc(s);
+      s = s.replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>');
+      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      s = s.replace(/^- (.+)$/gm, '<div class="mdli">▸ $1</div>');
+      s = s.replace(/(<\/div>)\n/g, '$1');
+      s = s.replace(/\n{2,}/g, '<br><br>').replace(/\n/g, '<br>');
+      s = s.replace(/\u0000(\d+)\u0000/g, (m, i) => blocks[+i]);
+      return s;
+    }
+    function diffHtml(d) {
+      return '<div class="diff">' + d.split('\n').map((l, i) => {
+        let cls = 'ctx';
+        if (l.slice(0, 2) === '@@') cls = 'hunk';
+        else if (l[0] === '+') cls = 'add';
+        else if (l[0] === '-') cls = 'del';
+        return '<div class="dl ' + cls + '"><span class="ln">' + (i + 1) + '</span><span>' + esc(l) + '</span></div>';
+      }).join('') + '</div>';
+    }
+    const agentName = id => id === 'worker_a' ? 'Worker A' : id === 'worker_b' ? 'Worker B' : 'Main Agent';
+    const catLabel = c => ({ fs: 'Filesystem', search: 'Search', shell: 'Shell', verification: 'Verification', subagent: 'Subagent', file: 'Filesystem', mcp: 'MCP · git' })[c] || c;
+
+    /* ================= cards ================= */
+    function cardClass(a) {
+      let c = 'card t-' + a.type;
+      if (a.status) c += ' st-' + a.status;
+      if (a.status === 'running' || a.status === 'requested' || a.streaming) c += ' running';
+      if (S.selected === a.id) c += ' sel';
+      if (a.type === 'summary' && a.status === 'CANCELLED') c += ' cancelled';
+      return c;
+    }
+    function cardInner(a) {
+      const time = '<span class="card-time">' + fmtT(a.ts) + '</span>';
+      switch (a.type) {
+        case 'user':
+          return '<div class="card-h"><span class="cglyph" style="color:var(--grn)">❯</span><span class="card-t">USER</span>' + (a.queued ? badge('QUEUED', 'warn') : '') + time + '</div><div class="usertext">' + esc(a.text) + '</div>';
+        case 'runstart':
+          return '<div class="card-h"><span class="cglyph" style="color:var(--amb)">✦</span><span class="card-t" style="color:var(--amb)">AGENT RUN STARTED</span>' + badge(esc(S.runId), 'dim') + time + '</div>'
+            + '<div class="card-res good">✓ Workspace: ./my-rails-app</div>'
+            + '<div class="card-res good">✓ MCP tools: 7 connected</div>'
+            + '<div class="card-res good">✓ Model selected: opencode/auto</div>';
+        case 'phase':
+          return '<span>◈ ' + a.n + '. ' + esc(a.title) + '</span><span class="ph-fill"></span>' + time;
+        case 'plan':
+          return boxTitle('EXECUTION PLAN', '#27a35f') + S.plan.map((t, i) => {
+            const ic = t.status === 'done' ? '✓' : t.status === 'cur' ? SPIN : t.status === 'blocked' ? '✗' : '○';
+            return '<div class="taskrow ' + t.status + '"><span class="ti">' + ic + '</span><span class="tl">' + (i + 1) + '. ' + esc(t.label) + '</span></div>';
+          }).join('');
+        case 'skill':
+          return '<span style="color:var(--vio)">✓ skill loaded</span> · ' + esc(a.names);
+        case 'note':
+          if (a.tone === 'cause') return '<span style="color:var(--amb)">✦ root cause identified</span><span class="cause">' + esc(a.text) + '</span>';
+          return '<span style="color:var(--grnd)">✦</span> ' + esc(a.text);
+        case 'autoapprove':
+          return '<span style="color:var(--grnd)">✓ auto-approved</span> · ' + esc(a.text);
+        case 'tool': {
+          const running = a.status === 'running' || a.status === 'requested';
+          const durTxt = a.durationMs != null ? fmtDur(a.durationMs) : (running && a.simStart != null ? '<span class="live" data-simstart="' + a.simStart + '">' + fmtDur(Math.max(0, S.simNow - a.simStart)) + '</span>' : '—');
+          let h = '<div class="card-h"><span class="cglyph" style="color:' + (a.status === 'fail' || a.status === 'fail_expected' ? 'var(--red)' : a.status === 'ok' ? 'var(--grn)' : 'var(--cyn)') + '">' + glyph(a.status) + '</span><span class="card-t">' + esc(a.name) + '</span>' + statusBadge(a)
+            + '<span class="card-time">' + durTxt + ' · ' + fmtT(a.ts) + '</span></div>'
+            + '<div class="card-sub">' + esc(catLabel(a.category)) + (a.meta ? ' · ' + esc(a.meta) : '') + ' · ' + esc(agentName(a.agentId)) + (a.exitCode != null ? ' · exit ' + a.exitCode : '') + '</div>';
+          if (a.cmd) h += '<div class="cmdline">$ ' + esc(a.cmd) + '</div>';
+          if (a.result) {
+            const tone = a.status === 'fail' ? 'bad' : a.status === 'fail_expected' ? 'warn' : 'good';
+            if (a.category === 'verification' && a.tests) {
+              const tot = a.tests.pass + a.tests.fail;
+              h += '<div class="card-res ' + tone + '"><span class="score ' + (a.tests.fail ? 'bad' : 'good') + '">' + a.tests.pass + '/' + tot + '</span>' + esc(a.result) + '</div>';
+            } else h += '<div class="card-res ' + tone + '">' + esc(a.result) + '</div>';
+          }
+          h += '<button class="card-x" data-act="expand" data-id="' + a.id + '">' + (a.ui.expanded ? '▾' : '▸') + ' arguments &amp; output</button>';
+          if (a.ui.expanded) {
+            h += '<div class="xbody"><div class="xl">ARGUMENTS</div><pre>' + esc(JSON.stringify(a.args || {}, null, 2)) + '</pre>'
+              + '<div class="xl">OUTPUT</div><pre>' + esc(a.output || (running ? '— executing —' : '—')) + '</pre>'
+              + (a.output ? '<div class="btnrow"><button class="btn" data-act="output" data-id="' + a.id + '">⤢ FULL OUTPUT</button></div>' : '') + '</div>';
+          }
+          return h;
+        }
+        case 'subs': {
+          let h = boxTitle('SUBAGENT EXECUTION', '#ff5fd0');
+          a.workers.forEach(w => {
+            h += '<div class="workerrow"><div class="workerhead"><span>' + glyph(w.status) + '</span><span class="wname">' + esc(w.name) + '</span><span class="wrole">' + esc(w.role) + '</span><span class="wstat" style="color:' + (w.status === 'completed' ? 'var(--grn)' : w.status === 'interrupted' ? 'var(--red)' : 'var(--cyn)') + '">' + (w.status === 'completed' ? '✓ completed' : w.status === 'interrupted' ? '⊘ interrupted' : 'running') + '</span></div>'
+              + (w.progress && w.status !== 'completed' ? '<div class="wprog">' + SPIN + ' ' + esc(w.progress) + '</div>' : '')
+              + (w.finding ? '<div class="wfind">↳ ' + esc(w.finding) + '</div>' : '')
+              + w.calls.map(c => '<div class="wcall">✓ ' + esc(c.name) + ' · ' + fmtDur(c.dur) + ' · ' + esc(c.result) + '</div>').join('')
+              + '</div>';
+          });
+          return h;
+        }
+        case 'file': {
+          const st = diffStats(a.diff);
+          let h = boxTitle(a.status === 'applied' ? 'FILE MODIFIED' : 'FILE CHANGE PROPOSED', '#b48bff')
+            + '<div class="card-h"><span class="cglyph" style="color:var(--vio)">' + glyph(a.status) + '</span><span class="filepath">' + esc(a.path) + '</span><span class="filestats"><span class="fs-add">+' + st.add + '</span><span class="fs-del">−' + st.del + '</span></span>' + statusBadge(a) + time + '</div>'
+            + a.summary.map(s => '<div class="filesum">' + esc(s) + '</div>').join('');
+          h += '<button class="card-x" data-act="diff" data-id="' + a.id + '">' + (a.ui.diffOpen ? '▾' : '▸') + ' view diff</button>';
+          if (a.ui.diffOpen) h += diffHtml(a.diff);
+          return h;
+        }
+        case 'approval': {
+          const pending = S.approval && S.approval.id === a.id;
+          let h = boxTitle(pending ? 'APPROVAL REQUIRED' : 'APPROVAL ' + (a.status || '').toUpperCase().replace('_', ' '), '#ff5fd0')
+            + '<div class="card-h"><span class="cglyph" style="color:var(--mag)">' + glyph(a.status) + '</span><span class="card-t" style="color:var(--mag)">⚠ operator decision</span>' + statusBadge(a) + time + '</div>'
+            + '<div class="appr-action">Action: ' + esc(a.action) + '</div>'
+            + '<div class="appr-detail">' + esc(a.detail) + '</div>';
+          if (pending) {
+            h += '<div class="appr-count">⏳ auto-timeout in <b id="apprCount">' + fmtClk(S.approval.remaining * 1000) + '</b></div>'
+              + '<div class="appr-actions"><button class="btn grn big" data-act="allow_once" data-id="' + a.id + '">ALLOW ONCE</button><button class="btn cyn big" data-act="allow_session" data-id="' + a.id + '">ALLOW SESSION</button><button class="btn red big" data-act="deny" data-id="' + a.id + '">DENY</button></div>';
+          } else if (a.status === 'timed_out') {
+            h += '<div class="appr-count">Approval window elapsed — run stalled. No changes were applied.</div>'
+              + '<div class="appr-actions"><button class="btn amb big" data-act="reapprove" data-id="' + a.id + '">↻ REQUEST AGAIN</button><button class="btn red big" data-act="cancel">⏹ CANCEL RUN</button></div>';
+          } else {
+            const note = { allow_once: 'Allowed once by operator', allow_session: 'Allowed for the remainder of this session', denied: 'Denied by operator — change was not applied', cancelled: 'Cancelled by operator', auto: 'Approved automatically by policy' }[a.status] || 'Resolved';
+            h += '<div class="appr-count">' + esc(note) + (a.wallDur != null ? ' · decided after ' + fmtDur(a.wallDur) : '') + '</div>';
+          }
+          return h;
+        }
+        case 'assistant':
+          return '<div class="card-h"><span class="cglyph" style="color:var(--cyn)">✦</span><span class="card-t">ASSISTANT</span>' + (a.streaming ? badge('RESPONDING', 'info') : '') + time + '</div><div class="md">' + md(a.text) + (a.streaming ? '<span class="cursor">▊</span>' : '') + '</div>';
+        case 'error':
+          return boxTitle('OPERATION HALTED', '#ff4d5e')
+            + '<div class="card-h"><span class="cglyph" style="color:var(--red)">✗</span><span class="card-t" style="color:var(--red)">' + esc(a.title) + '</span>' + time + '</div>'
+            + '<div class="card-res bad">' + esc(a.text) + '</div>'
+            + '<div class="card-sub">' + esc(a.recovery) + '</div>'
+            + '<div class="btnrow"><button class="btn amb" data-act="newrun">↻ NEW RUN</button></div>';
+        case 'summary': {
+          const m = S.metrics, good = a.status === 'SUCCESS';
+          const dur = a.durationMs != null ? a.durationMs : S.elapsed;
+          const cost = (m.inTok * 0.000003 + m.outTok * 0.000015);
+          const rows = [
+            ['Status', good ? 'SUCCESS' : a.status, good ? 'good' : 'bad'],
+            ['Model turns', m.turns, ''], ['Tool calls', m.tools, ''], ['Files modified', m.files, ''],
+            ['Tests', m.testsPass + ' passed' + (m.testsFail ? ' · ' + m.testsFail + ' failed' : ''), m.testsFail ? 'bad' : 'good'],
+            ['Errors', m.errors, m.errors ? 'bad' : 'good'],
+            ['Duration', fmtDur(dur), ''], ['Context peak', m.ctxPeak + '% ◆', ''],
+            ['Input tokens', num(m.inTok) + ' ●', ''], ['Output tokens', num(m.outTok) + ' ●', ''],
+            ['Cost', '$' + cost.toFixed(4) + ' ◆', ''], ['Run id', S.runId, '']
+          ];
+          return '<div class="sum-title">══════ RUN SUMMARY ══════</div>'
+            + '<div class="sum-status ' + (good ? 'good' : 'bad') + '">' + (good ? '● SUCCESS' : '⊘ ' + esc(a.status)) + '</div>'
+            + (a.reason ? '<div class="card-sub" style="text-align:center;margin-bottom:8px">' + esc(a.reason) + '</div>' : '')
+            + '<div class="summary-grid">' + rows.map(r => '<div class="sg-item"><span class="k">' + esc(r[0]) + '</span><span class="v ' + r[2] + '">' + esc(r[1]) + '</span></div>').join('') + '</div>'
+            + '<div class="btnrow"><button class="btn" data-act="export_md">⤓ EXPORT .MD</button><button class="btn" data-act="export_json">⤓ JOURNAL .JSON</button><button class="btn amb" data-act="newrun">↻ NEW RUN</button></div>';
+        }
+      }
+      return esc(a.type);
+    }
+    function addCard(a) {
+      const node = document.createElement('div');
+      node.className = cardClass(a);
+      node.dataset.id = a.id;
+      node.innerHTML = cardInner(a);
+      DOM.stream.appendChild(node);
+      S.cardEls.set(a.id, node);
+      maybeTail();
+    }
+    function patchCard(id) {
+      const a = S.acts.get(id), node = S.cardEls.get(id);
+      if (!a || !node) return;
+      node.className = cardClass(a) + (node.classList.contains('flash') ? ' flash' : '');
+      node.innerHTML = cardInner(a);
+      if (S.selected === id) D.insp = 1;
+    }
+    function makeAct(id, type, fields) {
+      let a = S.acts.get(id);
+      if (a) { Object.assign(a, fields); patchCard(id); return a; }
+      a = Object.assign({ id, type }, fields);
+      S.acts.set(id, a); S.order.push(id); addCard(a);
+      return a;
+    }
+
+    /* ================= journal + reducer ================= */
+    function emit(kind, data) {
+      S.seq++;
+      const ev = Object.assign({ seq: S.seq, eventId: 'evt_' + pad(S.seq, 4), kind, ts: Date.now(), sessionId: 'rails-auth-fix', runId: S.runId, turnId: 'turn_' + S.turn }, data || {});
+      S.hash = hashStep(S.hash, ev);
+      S.journal.push(ev);
+      S.kindCounts[kind] = (S.kindCounts[kind] || 0) + 1;
+      S.bucketCur++;
+      const ag = S.agents[ev.agentId || 'main']; if (ag) ag.events++;
+      reduce(ev);
+      DOM.evtCount.textContent = S.seq + ' evt';
+      return ev;
+    }
+    function finalizeRunning() {
+      S.order.forEach(id => {
+        const a = S.acts.get(id);
+        if (a.status === 'running' || a.status === 'requested') { a.status = 'interrupted'; patchCard(id); }
+        if (a.streaming) { a.streaming = false; a.text += '\n\n…(interrupted)'; patchCard(id); }
+        if (a.type === 'subs') a.workers.forEach(w => { if (w.status === 'running') w.status = 'interrupted'; });
+      });
+    }
+    function reduce(ev) {
+      const m = S.metrics;
+      const aid = ev.activityId;
+      switch (ev.kind) {
+        case 'user.message':
+          makeAct(aid, 'user', { text: ev.text, queued: !!ev.queued, ts: ev.ts }); D.chat = 1; break;
+        case 'run.started':
+          makeAct('runstart', 'runstart', { ts: ev.ts });
+          S.agents.main = { id: 'main', name: 'Main Agent', role: 'orchestrator', status: 'running', events: 0 };
+          setStatus('running'); if (!S.replaying) Sound.play('start'); D.mission = 1; break;
+        case 'model.route': m.turns++; D.insp = 1; break;
+        case 'context.update': m.ctx = ev.pct; m.ctxPeak = Math.max(m.ctxPeak, ev.pct); D.mission = 1; D.insp = 1; break;
+        case 'plan.created':
+          S.plan = ev.tasks.map(t => ({ id: t.id, label: t.label, status: 'todo' }));
+          makeAct('plan', 'plan', { ts: ev.ts }); D.mission = 1; D.sess = 1; D.chat = 1; break;
+        case 'plan.update': {
+          const t = S.plan.find(x => x.id === ev.taskId); if (t) t.status = ev.status;
+          patchCard('plan'); D.mission = 1; D.sess = 1; break;
+        }
+        case 'phase': makeAct(aid, 'phase', { n: ev.n, title: ev.title, ts: ev.ts }); break;
+        case 'skill.loaded': makeAct(aid, 'skill', { names: ev.names, ts: ev.ts }); D.chat = 1; break;
+        case 'note': makeAct(aid || uid('n'), 'note', { text: ev.text, tone: ev.tone || '', ts: ev.ts }); break;
+        case 'synthesis': makeAct(aid, 'note', { text: ev.text, tone: 'cause', ts: ev.ts }); D.chat = 1; break;
+        case 'tool.requested':
+          makeAct(aid, 'tool', { name: ev.target, category: ev.category, meta: ev.meta, args: ev.args, cmd: ev.cmd, status: 'requested', ts: ev.ts, agentId: ev.agentId || 'main', ui: { expanded: false } });
+          break;
+        case 'tool.started': {
+          const a = S.acts.get(aid); if (a) { a.status = 'running'; a.simStart = S.simNow; patchCard(aid); } break;
+        }
+        case 'tool.completed': {
+          if (ev.nested) {
+            const subs = S.acts.get(aid);
+            if (subs) { const w = subs.workers.find(x => x.id === ev.agentId); if (w) w.calls.push({ name: ev.target, dur: ev.durationMs, result: ev.result }); patchCard(aid); }
+            m.tools++; m.toolCounts.fs++; D.insp = 1; D.mission = 1; break;
+          }
+          const a = S.acts.get(aid); if (!a) break;
+          a.status = ev.expectedFail ? 'fail_expected' : (ev.tests && ev.tests.fail > 0 ? 'fail' : 'ok');
+          a.durationMs = ev.durationMs; a.simDur = ev.durationMs; S.simEnd = Math.max(S.simEnd, S.simNow);
+          a.result = ev.result; a.output = ev.output; a.tests = ev.tests || null; a.exitCode = ev.exitCode;
+          m.tools++;
+          const grp = a.category === 'verification' ? 'shell' : a.category === 'mcp' ? 'mcp' : a.category === 'search' ? 'search' : a.category === 'shell' ? 'shell' : 'fs';
+          m.toolCounts[grp] = (m.toolCounts[grp] || 0) + 1;
+          if (ev.tests) { m.testsPass = ev.tests.pass; m.testsFail = ev.tests.fail; }
+          patchCard(aid); D.mission = 1; D.insp = 1; D.chat = 1;
+          if (!S.replaying) Sound.play(ev.expectedFail ? 'toolFail' : 'tool');
+          break;
+        }
+        case 'tool.failed': {
+          const a = S.acts.get(aid); if (a) { a.status = 'fail'; a.result = ev.result; a.durationMs = ev.durationMs; patchCard(aid); }
+          m.errors++; D.insp = 1; if (!S.replaying) Sound.play('toolFail'); break;
+        }
+        case 'subagent.spawned': {
+          const workers = ev.workers.map(w => ({ id: w.id, name: w.name, role: w.role, status: 'running', progress: '', finding: '', calls: [] }));
+          makeAct(aid, 'subs', { workers, status: 'running', ts: ev.ts, simStart: S.simNow });
+          workers.forEach(w => { S.agents[w.id] = { id: w.id, name: w.name, role: w.role, status: 'running', events: 0 }; });
+          D.mission = 1; break;
+        }
+        case 'subagent.progress': {
+          const a = S.acts.get(aid); if (a) { const w = a.workers.find(x => x.id === ev.workerId); if (w) w.progress = ev.text; patchCard(aid); } break;
+        }
+        case 'subagent.completed': {
+          const a = S.acts.get(aid); if (!a) break;
+          const w = a.workers.find(x => x.id === ev.workerId);
+          if (w) { w.status = 'completed'; w.finding = ev.finding; }
+          if (S.agents[ev.workerId]) S.agents[ev.workerId].status = 'completed';
+          if (a.workers.every(x => x.status === 'completed')) { a.status = 'ok'; a.simDur = S.simNow - a.simStart; S.simEnd = Math.max(S.simEnd, S.simNow); }
+          patchCard(aid); D.mission = 1; D.chat = 1; if (!S.replaying) Sound.play('ok'); break;
+        }
+        case 'file.proposed':
+          makeAct(aid, 'file', { path: ev.path, diff: ev.diff, summary: ev.summary, status: 'proposed', ts: ev.ts, simStart: S.simNow, ui: { diffOpen: false } });
+          D.chat = 1; break;
+        case 'file.applied': {
+          const a = S.acts.get(aid); if (a) { a.status = 'applied'; a.simDur = S.simNow - a.simStart; patchCard(aid); }
+          m.files++; D.mission = 1; D.insp = 1; D.chat = 1; if (!S.replaying) Sound.play('ok'); break;
+        }
+        case 'approval.requested':
+          makeAct(aid, 'approval', { action: ev.action, detail: ev.detail, status: 'awaiting', ts: ev.ts, wallStart: Date.now() });
+          if (!S.replaying) Sound.play('approve'); break;
+        case 'approval.resolved': {
+          const a = S.acts.get(aid); if (a) { a.status = ev.mode; a.wallDur = Date.now() - a.wallStart; patchCard(aid); } break;
+        }
+        case 'approval.auto':
+          makeAct(aid, 'autoapprove', { text: ev.text, ts: ev.ts }); break;
+        case 'assistant.start':
+          makeAct(aid, 'assistant', { text: '', streaming: true, ts: ev.ts }); D.chat = 1; break;
+        case 'assistant.complete': {
+          const a = S.acts.get(aid); if (a) { a.text = ev.text; a.streaming = false; patchCard(aid); } D.chat = 1; break;
+        }
+        case 'usage':
+          m.inTok += ev.inTok; m.outTok += ev.outTok;
+          m.perTurn.push({ turn: S.turn, inTok: ev.inTok, outTok: ev.outTok });
+          D.insp = 1; break;
+        case 'turn.started': S.turn = ev.turn; setStatus('running'); break;
+        case 'turn.completed': setStatus('success'); saveSession(); D.sess = 1; break;
+        case 'error':
+          makeAct(aid, 'error', { title: ev.title, text: ev.text, recovery: ev.recovery, ts: ev.ts });
+          m.errors++; D.insp = 1; break;
+        case 'run.completed':
+          finalizeRunning();
+          makeAct('summary', 'summary', { status: 'SUCCESS', ts: ev.ts, durationMs: ev.durationMs });
+          S.elapsed = ev.durationMs;
+          setStatus('success'); S.agents.main.status = 'completed';
+          D.mission = 1; D.chat = 1; D.sess = 1;
+          if (!S.replaying) { saveSession(); Sound.play('success'); toast('Run complete — ' + S.metrics.testsPass + '/' + (S.metrics.testsPass + S.metrics.testsFail) + ' examples passing ✓', 'ok'); }
+          break;
+        case 'run.cancelled':
+          finalizeRunning();
+          makeAct('summary', 'summary', { status: 'CANCELLED', reason: ev.reason, ts: ev.ts, durationMs: S.elapsed });
+          setStatus('cancelled'); S.agents.main.status = 'cancelled';
+          D.mission = 1; D.chat = 1; D.sess = 1;
+          if (!S.replaying) { saveSession(); Sound.play('cancel'); toast('Run cancelled — journal preserved', 'err'); }
+          break;
+      }
+      if (S.traceBuilt) appendTraceRow(ev);
+      D.insp = 1;
+    }
+
+    /* ================= scheduler ================= */
+    const Sched = {
+      steps: [], idx: 0, acc: 0, waiting: false, active: false,
+      load(steps) { this.steps = steps; this.idx = 0; this.acc = 0; this.waiting = false; this.active = true; },
+      clear() { this.steps = []; this.idx = 0; this.acc = 0; this.waiting = false; this.active = false; },
+      tick(dt) {
+        if (!this.active || S.paused || this.waiting) return;
+        S.simNow += dt; this.acc += dt;
+        let guard = 0;
+        while (this.active && !this.waiting && this.idx < this.steps.length && this.acc >= this.steps[this.idx].wait && guard < 200) {
+          this.acc -= this.steps[this.idx].wait;
+          const st = this.steps[this.idx++];
+          st.fn(); guard++;
+        }
+        if (this.active && !this.waiting && this.idx >= this.steps.length) { this.active = false; onScriptEnd(); }
+      }
+    };
+    function loadSteps(steps) { Sched.load(steps); }
+    function onScriptEnd() { processQueue(); }
+
+    /* ================= approvals ================= */
+    function requestApproval(cfg) {
+      const a = S.acts.get(cfg.id);
+      if (a) a.apPayload = { action: cfg.action, detail: cfg.detail, onAllow: cfg.onAllow, onDeny: cfg.onDeny };
+      if (S.sessionAllow) {
+        emit('approval.auto', { activityId: uid('aa'), text: cfg.action + ' (session allow)' });
+        loadSteps(cfg.onAllow); return;
+      }
+      S.approval = { id: cfg.id, remaining: 60, resolved: false, onAllow: cfg.onAllow, onDeny: cfg.onDeny };
+      emit('approval.requested', { activityId: cfg.id, action: cfg.action, detail: cfg.detail });
+      Sched.waiting = true; Sched.active = true;
+      setStatus('awaiting');
+      toast('Approval required — operator decision pending', 'warn');
+      maybeTail();
+    }
+    function resolveApproval(mode) {
+      const ap = S.approval; if (!ap || ap.resolved) return;
+      ap.resolved = true;
+      emit('approval.resolved', { activityId: ap.id, mode });
+      S.approval = null;
+      if (mode === 'allow_once' || mode === 'allow_session') {
+        if (mode === 'allow_session') S.sessionAllow = true;
+        Sound.play('ok'); setStatus('running'); loadSteps(ap.onAllow);
+      } else if (mode === 'deny') {
+        Sound.play('cancel'); setStatus('running'); loadSteps(ap.onDeny);
+      } else if (mode === 'timeout') {
+        Sched.waiting = false; Sched.active = false; setStatus('stalled');
+        toast('Approval timed out — run stalled', 'warn');
+      } else if (mode === 'cancelled') {
+        Sched.waiting = false;
+      }
+      D.insp = 1;
+    }
+
+    /* ================= run scripts ================= */
+    function toolSteps(id, name, cat, meta, args, cmd, dur, result, output, extra) {
+      const x = extra || {};
+      return [
+        { wait: 250, fn: () => emit('tool.requested', { activityId: id, target: name, category: cat, meta, args, cmd, agentId: x.agentId }) },
+        { wait: 130, fn: () => emit('tool.started', { activityId: id, target: name }) },
+        {
+          wait: dur, fn: () => {
+            const a = S.acts.get(id);
+            const measured = a && a.simStart != null ? S.simNow - a.simStart : dur;
+            emit('tool.completed', Object.assign({ activityId: id, target: name, category: cat, result, output, durationMs: measured }, x.completed || {}));
+          }
+        }
+      ];
+    }
+    function streamSteps(id, text) {
+      const steps = [{ wait: 140, fn: () => emit('assistant.start', { activityId: id }) }];
+      const chunk = 9;
+      for (let i = 0; i < text.length; i += chunk) {
+        const piece = text.slice(i, i + chunk);
+        steps.push({ wait: 26, fn: () => { const a = S.acts.get(id); if (a && a.streaming) { a.text += piece; patchCard(id); D.chat = 1; maybeTail(); } } });
+      }
+      steps.push({ wait: 90, fn: () => emit('assistant.complete', { activityId: id, text }) });
+      return steps;
+    }
+    function buildMain() {
+      const pre = [];
+      const post = [];
+      pre.push({ wait: 60, fn: () => emit('user.message', { activityId: 'user_1', text: USER_PROMPT }) });
+      pre.push({ wait: 350, fn: () => emit('run.started', { workspace: './my-rails-app', mcp: 7 }) });
+      pre.push({ wait: 250, fn: () => { emit('model.route', { model: 'opencode/auto', reason: 'initial turn' }); emit('context.update', { pct: 12 }); } });
+      pre.push({
+        wait: 320, fn: () => emit('plan.created', {
+          tasks: [
+            { id: 't1', label: 'Inspect repository and reproduce failure' },
+            { id: 't2', label: 'Investigate root cause' },
+            { id: 't3', label: 'Implement minimal correction' },
+            { id: 't4', label: 'Run verification' }]
+        })
+      });
+      pre.push({ wait: 450, fn: () => { emit('phase', { activityId: 'ph1', n: 1, title: 'REPOSITORY INVESTIGATION' }); emit('plan.update', { taskId: 't1', status: 'cur' }); } });
+      pre.push({ wait: 260, fn: () => emit('skill.loaded', { activityId: 'sk1', names: 'ruby-rails-testing / rspec-quality' }) });
+      pre.push.apply(pre, toolSteps('t_tree', 'list_tree', 'fs', 'workspace scan', { path: '.', depth: 3 }, null, 900, 'Scanned 146 files · 18 directories', OUT.tree));
+      pre.push.apply(pre, toolSteps('t_grep', 'grep', 'search', '8 references', { pattern: 'expires_at', paths: ['app', 'spec'] }, 'grep -rn "expires_at" app spec', 700, 'Found 8 references to token expiration logic', OUT.grep));
+      pre.push.apply(pre, toolSteps('t_read', 'read_files', 'fs', '4 files', { paths: ['app/services/token_validator.rb', 'app/services/token_issuer.rb', 'spec/requests/auth_spec.rb', 'spec/services/token_validator_spec.rb'] }, null, 800, 'Read 4 relevant Ruby files · 347 lines', OUT.read));
+      pre.push({
+        wait: 300, fn: () => {
+          if (S.policies.approveShell) {
+            const rest = Sched.steps.slice(Sched.idx);
+            Sched.steps = [];
+            S.apprCounter++;
+            requestApproval({ id: 'appr_shell_' + S.apprCounter, action: 'Run shell command', detail: 'bundle exec rspec spec/requests/auth_spec.rb', onAllow: rest, onDeny: buildDeny('Shell command denied by operator') });
+          }
+        }
+      });
+      pre.push.apply(pre, toolSteps('t_rspec1', 'run_shell', 'shell', 'reproduce failure', { command: 'bundle exec rspec spec/requests/auth_spec.rb', cwd: './my-rails-app' }, 'bundle exec rspec spec/requests/auth_spec.rb', 3400, '✗ 2 examples failed — expiration boundary · expired token rejection', OUT.rspecFail, { completed: { expectedFail: true, tests: { pass: 10, fail: 2 }, exitCode: 1 } }));
+      pre.push({ wait: 350, fn: () => { emit('usage', { inTok: 1240, outTok: 310 }); emit('context.update', { pct: 22 }); } });
+      pre.push({ wait: 320, fn: () => { emit('plan.update', { taskId: 't1', status: 'done' }); emit('phase', { activityId: 'ph2', n: 2, title: 'ROOT CAUSE INVESTIGATION' }); emit('plan.update', { taskId: 't2', status: 'cur' }); } });
+      pre.push({ wait: 220, fn: () => { if (S.policies.progressNotes) emit('note', { activityId: uid('n'), text: 'Inspecting authentication service and comparing failing test expectations' }); } });
+      pre.push({
+        wait: 300, fn: () => emit('subagent.spawned', {
+          activityId: 'subs', workers: [
+            { id: 'worker_a', name: 'Worker A', role: 'RSpec investigation' },
+            { id: 'worker_b', name: 'Worker B', role: 'Source-code investigation' }]
+        })
+      });
+      pre.push({ wait: 520, fn: () => emit('subagent.progress', { activityId: 'subs', workerId: 'worker_a', text: 'Examining failing examples…', agentId: 'worker_a' }) });
+      pre.push({
+        wait: 600, fn: () => {
+          emit('subagent.progress', { activityId: 'subs', workerId: 'worker_b', text: 'Tracing expiration comparison…', agentId: 'worker_b' });
+          emit('tool.completed', { activityId: 'subs', nested: true, agentId: 'worker_a', target: 'read_file', result: 'auth_spec.rb · 131 lines', durationMs: 96 });
+        }
+      });
+      pre.push({
+        wait: 820, fn: () => {
+          emit('subagent.completed', { activityId: 'subs', workerId: 'worker_a', finding: 'Spec asserts inclusive expiry (<=) at the exact boundary instant', agentId: 'worker_a' });
+          emit('tool.completed', { activityId: 'subs', nested: true, agentId: 'worker_b', target: 'read_file', result: 'token_validator.rb · 72 lines', durationMs: 104 });
+        }
+      });
+      pre.push({ wait: 720, fn: () => emit('subagent.completed', { activityId: 'subs', workerId: 'worker_b', finding: 'Service uses strict < at token_validator.rb:41 — boundary token still accepted', agentId: 'worker_b' }) });
+      pre.push({
+        wait: 430, fn: () => {
+          emit('synthesis', { activityId: 'synth', text: 'Expiration boundary comparison is inconsistent: the spec contract treats expires_at == Time.current as expired, but TokenValidator#expired? uses a strict < comparison.' });
+          emit('model.route', { model: 'opencode/auto', reason: 'synthesis turn' }); emit('usage', { inTok: 1560, outTok: 420 }); emit('context.update', { pct: 31 });
+        }
+      });
+      pre.push({ wait: 380, fn: () => { emit('plan.update', { taskId: 't2', status: 'done' }); emit('phase', { activityId: 'ph3', n: 3, title: 'IMPLEMENTATION' }); emit('plan.update', { taskId: 't3', status: 'cur' }); } });
+      pre.push({ wait: 300, fn: () => emit('model.route', { model: 'opencode/auto', reason: 'implementation turn' }) });
+      pre.push({ wait: 350, fn: () => emit('file.proposed', { activityId: 'file1', path: 'app/services/token_validator.rb', diff: DIFF_TEXT, summary: ['+ Updated expiration comparison to be boundary-inclusive', '+ Explicit error messages; existing validation behavior preserved'] }) });
+      pre.push({
+        wait: 420, fn: () => {
+          if (S.policies.approveWrites) {
+            requestApproval({
+              id: 'appr_write', action: 'Modify app/services/token_validator.rb', detail: '+' + DS.add + ' −' + DS.del + ' lines · expiration boundary comparison', onAllow: post,
+              onDeny: buildDeny('File modification denied by operator')
+            });
+          } else {
+            emit('approval.auto', { activityId: 'aa_write', text: 'Modify app/services/token_validator.rb (policy: writes auto-approve)' });
+            Sched.steps = post; Sched.idx = 0; Sched.acc = 0;
+          }
+        }
+      });
+      post.push({ wait: 260, fn: () => emit('file.applied', { activityId: 'file1' }) });
+      post.push({ wait: 300, fn: () => { emit('usage', { inTok: 980, outTok: 360 }); emit('context.update', { pct: 38 }); } });
+      post.push({ wait: 320, fn: () => { emit('plan.update', { taskId: 't3', status: 'done' }); emit('phase', { activityId: 'ph4', n: 4, title: 'VERIFICATION' }); emit('plan.update', { taskId: 't4', status: 'cur' }); } });
+      post.push.apply(post, toolSteps('v_rspec', 'RSpec', 'verification', 'spec/requests/auth_spec.rb', { command: 'bundle exec rspec spec/requests/auth_spec.rb' }, 'bundle exec rspec spec/requests/auth_spec.rb', 2840, 'examples passed · exit 0 · 2.84s', OUT.rspecPass, { completed: { tests: { pass: 12, fail: 0 }, exitCode: 0 } }));
+      post.push.apply(post, toolSteps('v_rubo', 'RuboCop', 'verification', 'token_validator.rb', { command: 'bundle exec rubocop app/services/token_validator.rb' }, 'bundle exec rubocop app/services/token_validator.rb', 910, 'No offenses detected · exit 0', OUT.rubo, { completed: { exitCode: 0 } }));
+      post.push({ wait: 300, fn: () => { emit('plan.update', { taskId: 't4', status: 'done' }); emit('note', { activityId: 'vdone', text: '✓ Verification completed — all gates green' }); } });
+      post.push({ wait: 350, fn: () => emit('model.route', { model: 'opencode/auto', reason: 'response turn' }) });
+      post.push.apply(post, streamSteps('asst1', ASST_MAIN));
+      post.push({ wait: 250, fn: () => emit('usage', { inTok: 1040, outTok: 250 }) });
+      post.push({ wait: 220, fn: () => emit('run.completed', { durationMs: S.elapsed }) });
+      return { pre, post };
+    }
+    function buildDeny(reason) {
+      return [
+        { wait: 220, fn: () => emit('error', { activityId: uid('err'), title: 'CHANGE REJECTED', text: reason + '. The agent halted before applying any modification.', recovery: 'Recovery: no files were touched. Start a new run to propose the fix again, or relax the approval policy in SUPERVISOR.' }) },
+        { wait: 260, fn: () => emit('run.cancelled', { reason: reason }) }
+      ];
+    }
+    function followSteps(item) {
+      const t = item.text.toLowerCase();
+      const steps = [{
+        wait: 160, fn: () => {
+          const a = S.acts.get(item.id); if (a && a.queued) { a.queued = false; patchCard(a.id); }
+          emit('turn.started', { turn: S.turn }); Sound.play('start');
+        }
+      }];
+      const aid = 'f' + S.turn;
+      if (/diff|change|patch/.test(t)) {
+        steps.push.apply(steps, toolSteps(aid + '_diff', 'git.diff', 'mcp', 'working tree', { path: 'app/services/token_validator.rb' }, 'git diff app/services/token_validator.rb', 420, '1 file changed · +' + DS.add + ' −' + DS.del, DIFF_TEXT));
+        steps.push.apply(steps, streamSteps(aid + '_a', 'Here is the working-tree diff for `app/services/token_validator.rb` (**+' + DS.add + ' −' + DS.del + '**).\n\nThe core change is the boundary-inclusive comparison `expires_at <= Time.current`; error messages were made explicit without altering validation semantics. Expand the tool card above or open the full output to review every hunk.'));
+      } else if (/test|rspec|verif|spec|re-?run/.test(t)) {
+        steps.push.apply(steps, toolSteps(aid + '_rspec', 'RSpec', 'verification', 're-run requested', { command: 'bundle exec rspec spec/requests/auth_spec.rb' }, 'bundle exec rspec spec/requests/auth_spec.rb', 2840, 'examples passed · exit 0', OUT.rspecPass, { completed: { tests: { pass: 12, fail: 0 }, exitCode: 0 } }));
+        steps.push.apply(steps, streamSteps(aid + '_a', 'Re-ran the request specs: **12 examples, 0 failures** (2.84s).\n\nThe expiration boundary fix remains green. No unrelated functionality was touched.'));
+      } else if (/why|explain|root|cause/.test(t)) {
+        steps.push.apply(steps, streamSteps(aid + '_a', '**Root cause:** `TokenValidator#expired?` compared `token.expires_at < Time.current` (strict), while `auth_spec.rb` asserts that a token expiring exactly now is already expired.\n\n- Worker A confirmed the spec contract at `auth_spec.rb:88` and `:104`.\n- Worker B located the strict comparison at `token_validator.rb:41`.\n\nAt the boundary instant the strict `<` returned `false`, so an expired token was accepted (HTTP 200 instead of 401). Switching to `<=` aligns the service with the contract — a one-line semantic fix, verified by the full spec file.'));
+      } else if (/status|summary|report|metric/.test(t)) {
+        const m = S.metrics;
+        steps.push.apply(steps, streamSteps(aid + '_a', '**Session status:** ' + S.status.toUpperCase() + '\n\n- Tool calls: **' + m.tools + '** · model turns: **' + m.turns + '**\n- Files modified: **' + m.files + '** (`app/services/token_validator.rb`)\n- Tests: **' + m.testsPass + ' passed**' + (m.testsFail ? ' · ' + m.testsFail + ' failed' : '') + ' · errors: **' + m.errors + '**\n- Tokens: ' + num(m.inTok) + ' in / ' + num(m.outTok) + ' out ● · context peak ' + m.ctxPeak + '% ◆\n\nAsk me to `show the diff`, `re-run tests`, or `explain the root cause`.'));
+      } else if (/^\/help/.test(t)) {
+        steps.push.apply(steps, streamSteps(aid + '_a', '**Available commands** (Ctrl+K opens the palette):\n\n- `show the diff` — inspect the working-tree change\n- `re-run tests` — execute the RSpec verification again\n- `explain the root cause` — narrative diagnosis\n- `status` — live session metrics\n- Views: CHAT · ACTIVITY (+TRACE) · GENUI · OBSERVATORY · SUPERVISOR (keys 1–5)\n- `P` pause · `F` follow tail · `T` trace · exports in palette'));
+      } else {
+        steps.push.apply(steps, streamSteps(aid + '_a', 'Acknowledged: "' + item.text.slice(0, 120) + '"\n\nCurrent context: the Rails auth fix is applied and verified (**' + S.metrics.testsPass + ' passing**). I can act on this session — try `show the diff`, `re-run tests`, `explain the root cause`, or `status`. Open Ctrl+K for run controls and exports.'));
+      }
+      steps.push({ wait: 180, fn: () => { emit('usage', { inTok: 180, outTok: 120 }); emit('turn.completed', { turn: S.turn }); } });
+      return steps;
+    }
+
+    /* ================= run control ================= */
+    function resetProjection() {
+      Sched.clear();
+      S.approval = null; S.seq = 0; S.hash = 0; S.journal = [];
+      S.acts = new Map(); S.order = []; S.cardEls = new Map();
+      DOM.stream.innerHTML = ''; DOM.trace.innerHTML = ''; DOM.chat.innerHTML = '';
+      S.plan = []; S.agents = {}; S.metrics = freshMetrics(); S.kindCounts = {};
+      S.selected = null; S.queue = []; S.turn = 1; S.elapsed = 0; S.simNow = 0; S.simEnd = 0;
+      S.sessionAllow = false; S.paused = false; S.prevStatus = null;
+      S.traceBuilt = false; S.traceStale = true;
+      S.buckets = new Array(60).fill(0); S.bucketCur = 0;
+      DOM.evtCount.textContent = '0 evt';
+      D.mission = 1; D.insp = 1; D.sess = 1; D.chat = 1;
+      renderMission(); renderInspector(); renderSess();
+    }
+    function startRun(increment) {
+      resetProjection();
+      if (increment) S.runNum++;
+      S.runId = 'run_' + Math.random().toString(36).slice(2, 8).toUpperCase();
+      const sc = buildMain();
+      setStatus('running');
+      loadSteps(sc.pre);
+      renderSess();
+    }
+    function cancelRun() {
+      const active = Sched.active || S.approval || S.status === 'running' || S.status === 'awaiting' || S.status === 'paused' || S.status === 'stalled';
+      if (!active) { toast('No active run to cancel', 'info'); return; }
+      if (S.approval) resolveApproval('cancelled');
+      Sched.clear();
+      emit('run.cancelled', { reason: 'Cancelled by operator' });
+      processQueue();
+    }
+    function togglePause() {
+      if (S.paused) { S.paused = false; setStatus(S.prevStatus || 'running'); toast('Run resumed', 'info'); }
+      else if (S.status === 'running' || S.status === 'awaiting') { S.prevStatus = S.status; S.paused = true; setStatus('paused'); toast('Run paused — journal intact', 'info'); }
+      else { toast('Nothing to pause', 'info'); return; }
+      D.mission = 1;
+    }
+    function processQueue() {
+      renderSess();
+      if (S.queue.length) { const item = S.queue.shift(); S.turn++; loadSteps(followSteps(item)); renderSess(); }
+    }
+    function sendMessage() {
+      const text = DOM.msg.value.trim();
+      if (!text) return;
+      DOM.msg.value = '';
+      const busy = ['running', 'awaiting', 'paused', 'stalled'].indexOf(S.status) >= 0;
+      const id = uid('u');
+      emit('user.message', { activityId: id, text, queued: busy });
+      if (busy) { S.queue.push({ id, text }); renderSess(); toast('Message queued — runs after current turn', 'info'); }
+      else { S.turn++; loadSteps(followSteps({ id, text })); }
+      Sound.play('click');
+    }
+
+    /* ================= status / session ================= */
+    const STATUS_META = { booting: ['BOOTING', 'run'], idle: ['IDLE', 'dim'], running: ['RUNNING', 'run'], awaiting: ['AWAITING APPROVAL', 'mag'], paused: ['PAUSED', 'pause'], stalled: ['STALLED · TIMEOUT', 'warn'], success: ['SUCCESS', 'ok'], cancelled: ['CANCELLED', 'err'], failed: ['FAILED', 'err'] };
+    function setStatus(st) {
+      S.status = st;
+      const m = STATUS_META[st] || [st.toUpperCase(), 'dim'];
+      DOM.sessStatus.innerHTML = '<span class="dot ' + m[1] + '"></span>' + esc(m[0]);
+      if (S.agents.main && st !== 'running') S.agents.main.status = st === 'success' ? 'completed' : st;
+      D.mission = 1; D.sess = 1;
+    }
+    function renderSess() {
+      DOM.sessRun.textContent = '#A' + S.runNum;
+      const done = S.plan.filter(t => t.status === 'done').length;
+      DOM.sessPlan.innerHTML = S.plan.length ? 'PLAN <b>' + '▰'.repeat(done) + '▱'.repeat(S.plan.length - done) + ' ' + done + '/' + S.plan.length + '</b>' : '';
+      DOM.sessQueue.hidden = !S.queue.length;
+      DOM.sessQueue.textContent = '⏳ ' + S.queue.length + ' queued';
+      D.sess = 0;
+    }
+
+    /* ================= mission panel ================= */
+    function renderMission() {
+      const m = S.metrics;
+      let h = '<div class="msec"><div class="msec-h">EXECUTION PLAN</div>';
+      if (!S.plan.length) h += '<div class="placeholder">awaiting plan…</div>';
+      else {
+        h += S.plan.map((t, i) => {
+          const ic = t.status === 'done' ? '✓' : t.status === 'cur' ? SPIN : t.status === 'blocked' ? '✗' : '○';
+          return '<div class="taskrow ' + t.status + '"><span class="ti">' + ic + '</span><span class="tl">' + (i + 1) + '. ' + esc(t.label) + '</span></div>';
+        }).join('');
+        const done = S.plan.filter(t => t.status === 'done').length;
+        h += '<div class="meter" style="margin-top:7px"><div class="meter-fill" style="width:' + (done / S.plan.length * 100) + '%"></div></div><div class="meter-lbl"><span>progress</span><span>' + done + '/' + S.plan.length + '</span></div>';
+      }
+      h += '</div><div class="msec"><div class="msec-h">AGENTS</div>';
+      const ags = Object.keys(S.agents);
+      if (!ags.length) h += '<div class="placeholder">runtime idle</div>';
+      else h += ags.map(k => {
+        const a = S.agents[k];
+        const col = a.status === 'running' ? 'var(--cyn)' : a.status === 'completed' ? 'var(--grn)' : a.status === 'cancelled' || a.status === 'interrupted' ? 'var(--red)' : 'var(--mut)';
+        const ic = a.status === 'running' ? SPIN : a.status === 'completed' ? '✓' : '●';
+        return '<div class="agentrow"><span style="color:' + col + '">' + ic + '</span><span class="an">' + esc(a.name) + '</span><span class="ar">' + esc(a.role) + '</span><span class="as" style="color:' + col + '">' + esc(a.status) + '</span></div>';
+      }).join('');
+      h += '</div><div class="msec"><div class="msec-h">TOOLS · MCP</div>'
+        + [['filesystem', 'fs'], ['shell', 'shell'], ['search', 'search'], ['mcp:git', 'mcp']].map(r => {
+          const c = m.toolCounts[r[1]] || 0;
+          return '<div class="toolrow"><span style="color:' + (c ? 'var(--grn)' : 'var(--dim)') + '">' + (c ? '✓' : '·') + '</span><span class="tn">' + r[0] + '</span><span class="tc">' + (c ? c + ' call' + (c > 1 ? 's' : '') : 'idle') + '</span></div>';
+        }).join('')
+        + '</div><div class="msec"><div class="msec-h">CONTEXT <span class="est">◆ est</span></div>'
+        + '<div class="meter"><div class="meter-fill cyn" style="width:' + Math.min(100, m.ctx) + '%"></div></div>'
+        + '<div class="meter-lbl"><span>window</span><span>' + m.ctx + '% · peak ' + m.ctxPeak + '%</span></div></div>'
+        + '<div class="msec"><div class="msec-h">RUN CONTROL</div><div class="btnrow">'
+        + '<button class="btn cyn" data-act="pause">' + (S.paused ? '▶ RESUME' : '⏸ PAUSE') + '</button>'
+        + '<button class="btn red" data-act="cancel">⏹ CANCEL</button>'
+        + '<button class="btn amb" data-act="newrun">↻ NEW RUN</button></div>'
+        + '<div class="placeholder" style="padding-top:8px">' + esc(S.runId) + ' · journal ' + S.seq + ' evt<br>hash <span class="hash">' + hashHex() + '</span></div></div>';
+      DOM.missionBody.innerHTML = h;
+      D.mission = 0;
+    }
+
+    /* ================= inspector ================= */
+    function actTitle(a) {
+      switch (a.type) {
+        case 'tool': return a.name; case 'file': return a.path; case 'user': return 'User message';
+        case 'assistant': return 'Assistant response'; case 'subs': return 'Subagent execution';
+        case 'approval': return 'Approval · ' + a.action; case 'plan': return 'Execution plan';
+        case 'phase': return 'Phase ' + a.n + ' · ' + a.title; case 'summary': return 'Run summary';
+        case 'note': return 'Progress note'; case 'skill': return 'Skill load'; case 'error': return a.title;
+        case 'runstart': return 'Run started'; case 'autoapprove': return 'Auto-approval';
+      }
+      return a.type;
+    }
+    function renderInspector() {
+      const m = S.metrics;
+      let h = '';
+      const a = S.selected ? S.acts.get(S.selected) : null;
+      if (!a) {
+        h += '<div class="placeholder">┌─ SELECTED EVENT ─┐<br>│<br>│ click any card, trace row<br>│ or waterfall bar to inspect<br>│<br>└──────────────────┘</div>';
+      } else {
+        const evs = S.journal.filter(e => e.activityId === a.id);
+        const first = evs[0], last = evs[evs.length - 1];
+        h += '<div class="msec"><div class="msec-h">SELECTED EVENT</div>'
+          + '<div class="insp-title">' + esc(actTitle(a)) + '</div>'
+          + '<div style="margin-bottom:6px">' + (a.type === 'tool' ? badge(catLabel(a.category).toUpperCase(), 'info') : badge(a.type.toUpperCase(), 'dim')) + ' ' + statusBadge(a) + '</div>'
+          + '<div class="kv"><span class="k">event id</span><span class="v">' + (first ? esc(first.eventId) + (evs.length > 1 ? ' → ' + esc(last.eventId) : '') : '—') + '</span></div>'
+          + '<div class="kv"><span class="k">seq</span><span class="v">' + (first ? '#' + pad(first.seq, 4) + (evs.length > 1 ? '–#' + pad(last.seq, 4) : '') : '—') + '</span></div>'
+          + '<div class="kv"><span class="k">turn</span><span class="v">' + (first ? esc(first.turnId) : '—') + '</span></div>'
+          + '<div class="kv"><span class="k">agent</span><span class="v">' + esc(agentName(a.agentId || 'main')) + '</span></div>'
+          + (a.type === 'tool' ? '<div class="kv"><span class="k">tool call id</span><span class="v">' + esc(a.id) + '</span></div>' : '')
+          + '<div class="kv"><span class="k">started</span><span class="v">' + fmtTms(a.ts) + '</span></div>'
+          + '<div class="kv"><span class="k">duration</span><span class="v">' + (a.durationMs != null ? fmtDur(a.durationMs) : a.simDur != null ? fmtDur(a.simDur) : a.wallDur != null ? fmtDur(a.wallDur) + ' (wall)' : '—') + '</span></div>';
+        if (evs.length) {
+          h += '<div class="xl" style="margin-top:8px">LIFECYCLE</div>'
+            + evs.map(e => '<div class="lc"><b>' + fmtTms(e.ts) + '</b> ' + esc(e.kind) + (e.mode ? ' · ' + esc(e.mode) : '') + (e.nested ? ' · nested' : '') + '</div>').join('');
+        }
+        if (a.args) { h += '<div class="xl">ARGUMENTS</div><pre class="insp-pre">' + esc(JSON.stringify(a.args, null, 2)) + '</pre>'; }
+        if (a.type === 'user' || a.type === 'assistant') { h += '<div class="xl">TEXT</div><pre class="insp-pre">' + esc(a.text) + '</pre>'; }
+        if (a.result) { h += '<div class="xl">RESULT</div><pre class="insp-pre">' + esc(a.result) + '</pre>'; }
+        if (a.output) { h += '<div class="xl">OUTPUT (TRUNCATED)</div><pre class="insp-pre">' + esc(a.output.slice(0, 420)) + (a.output.length > 420 ? '\n…' : '') + '</pre>'; }
+        h += '<div class="btnrow">'
+          + (a.output || a.diff ? '<button class="btn" data-act="output" data-id="' + a.id + '">⤢ FULL OUTPUT</button>' : '')
+          + '<button class="btn" data-act="copyjson" data-id="' + a.id + '">⧉ COPY JSON</button>'
+          + '<button class="btn cyn" data-act="viewtrace" data-id="' + a.id + '">▤ IN TRACE</button></div></div>';
+      }
+      const cost = (m.inTok * 0.000003 + m.outTok * 0.000015);
+      const tps = S.elapsed > 0 ? (m.outTok / (S.elapsed / 1000)) : 0;
+      h += '<div class="msec"><div class="msec-h">RUN METRICS</div>'
+        + '<div class="kv"><span class="k">input tokens<span class="meas">●</span></span><span class="v">' + num(m.inTok) + '</span></div>'
+        + '<div class="kv"><span class="k">output tokens<span class="meas">●</span></span><span class="v">' + num(m.outTok) + '</span></div>'
+        + '<div class="kv"><span class="k">context<span class="est">◆</span></span><span class="v">' + m.ctx + '% · peak ' + m.ctxPeak + '%</span></div>'
+        + '<div class="meter" style="margin:4px 0 6px"><div class="meter-fill cyn" style="width:' + Math.min(100, m.ctx) + '%"></div></div>'
+        + '<div class="kv"><span class="k">tool calls<span class="meas">●</span></span><span class="v">' + m.tools + '</span></div>'
+        + '<div class="kv"><span class="k">model turns<span class="meas">●</span></span><span class="v">' + m.turns + '</span></div>'
+        + '<div class="kv"><span class="k">files modified</span><span class="v">' + m.files + '</span></div>'
+        + '<div class="kv"><span class="k">tests</span><span class="v" style="color:' + (m.testsFail ? 'var(--red)' : 'var(--grn)') + '">' + m.testsPass + ' ✓' + (m.testsFail ? ' · ' + m.testsFail + ' ✗' : '') + '</span></div>'
+        + '<div class="kv"><span class="k">errors</span><span class="v" style="color:' + (m.errors ? 'var(--red)' : 'var(--grn)') + '">' + m.errors + '</span></div>'
+        + '<div class="kv"><span class="k">cost<span class="est">◆</span></span><span class="v">$' + cost.toFixed(4) + '</span></div>'
+        + '<div class="kv"><span class="k">throughput<span class="est">◆</span></span><span class="v">' + tps.toFixed(1) + ' tok/s</span></div>'
+        + '<div class="placeholder" style="padding-top:6px">● measured &nbsp; ◆ estimated<br>telemetry detail lives in TRACE + OBSERVATORY</div></div>';
+      DOM.inspectorBody.innerHTML = h;
+      D.insp = 0;
+    }
+
+    /* ================= trace ================= */
+    function traceDetail(ev) {
+      let d = ev.target || ev.activityId || '';
+      if (ev.kind === 'model.route') d = ev.model + ' · ' + ev.reason;
+      else if (ev.kind === 'context.update') d = 'window ' + ev.pct + '% ◆';
+      else if (ev.kind === 'usage') d = '+' + num(ev.inTok) + ' in / +' + num(ev.outTok) + ' out ●';
+      else if (ev.kind === 'plan.update') d = ev.taskId + ' → ' + ev.status;
+      else if (ev.kind === 'approval.resolved') d = (ev.activityId || '') + ' → ' + ev.mode;
+      else if (ev.result) d += ' · ' + ev.result;
+      else if (ev.text) d += ' · ' + String(ev.text).slice(0, 80);
+      else if (ev.finding) d += ' · ' + ev.finding;
+      if (ev.agentId && ev.agentId !== 'main') d += ' [' + ev.agentId + ']';
+      return d;
+    }
+    function traceRowHtml(ev) {
+      const sel = ev.activityId && S.selected === ev.activityId ? ' sel' : '';
+      return '<div class="trow' + sel + '" data-seq="' + ev.seq + '" data-id="' + esc(ev.activityId || '') + '">'
+        + '<span class="tc time">' + fmtTms(ev.ts) + '</span><span class="tc seq">#' + pad(ev.seq, 4) + '</span>'
+        + '<span class="tc kind" style="color:' + kindColor(ev) + '">' + esc(ev.kind) + '</span>'
+        + '<span class="tc det">' + esc(traceDetail(ev)) + '</span>'
+        + '<span class="tc dur">' + (ev.durationMs != null ? fmtDur(ev.durationMs) : '') + '</span></div>';
+    }
+    function traceMatch(ev) {
+      if (!S.traceFilter) return true;
+      return (ev.kind + ' ' + traceDetail(ev)).toLowerCase().indexOf(S.traceFilter) >= 0;
+    }
+    function rebuildTrace() {
+      DOM.trace.innerHTML = S.journal.filter(traceMatch).map(traceRowHtml).join('');
+      S.traceBuilt = true; S.traceStale = false;
+      maybeTail();
+    }
+    function appendTraceRow(ev) {
+      if (S.traceStale) return;
+      if (!traceMatch(ev)) return;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = traceRowHtml(ev);
+      DOM.trace.appendChild(tmp.firstChild);
+      if (S.view === 'activity' && S.traceMode) maybeTail();
+    }
+    function applyTraceFilter() {
+      S.traceFilter = DOM.traceFilter.value.trim().toLowerCase();
+      rebuildTrace();
+    }
+
+    /* ================= chat projection ================= */
+    function chipFor(a) {
+      if (a.type === 'tool' && a.status === 'ok') return { t: '✓ ' + a.name, id: a.id, cls: '' };
+      if (a.type === 'tool' && a.status === 'fail_expected') return { t: '✗ ' + a.name + ' · failures reproduced', id: a.id, cls: 'warn' };
+      if (a.type === 'tool' && a.status === 'running') return { t: '◌ ' + a.name + '…', id: a.id, cls: '' };
+      if (a.type === 'file' && a.status === 'applied') return { t: '✎ ' + a.path.split('/').pop(), id: a.id, cls: 'mag' };
+      if (a.type === 'file' && a.status === 'proposed') return { t: '✎ proposed ' + a.path.split('/').pop(), id: a.id, cls: 'mag' };
+      if (a.type === 'subs' && a.status === 'ok') return { t: '2 workers ✓', id: a.id, cls: 'mag' };
+      if (a.type === 'plan') return { t: 'plan · ' + S.plan.length + ' tasks', id: a.id, cls: '' };
+      if (a.type === 'skill') return { t: 'skill · rspec-quality', id: a.id, cls: '' };
+      return null;
+    }
+    function renderChat() {
+      let h = '', pending = [];
+      const flush = label => {
+        if (!pending.length) return;
+        const chips = pending.slice(0, 7).map(c => '<button class="achip ' + c.cls + '" data-act="jump" data-id="' + c.id + '">' + esc(c.t) + '</button>').join('');
+        const more = pending.length > 7 ? '<span class="al">+' + (pending.length - 7) + ' more</span>' : '';
+        h += '<div class="chat-act"><span class="al">└ ' + label + ' ▸</span>' + chips + more + '</div>';
+        pending = [];
+      };
+      S.order.forEach(id => {
+        const a = S.acts.get(id);
+        if (a.type === 'user') {
+          flush('activity');
+          h += '<div class="chat-user"><div class="ch">❯ YOU · ' + fmtT(a.ts) + (a.queued ? ' · QUEUED' : '') + '</div><div class="usertext">' + esc(a.text) + '</div></div>';
+        } else if (a.type === 'assistant') {
+          flush('activity');
+          h += '<div class="chat-asst"><div class="ch">✦ ASSISTANT · ' + fmtT(a.ts) + '</div><div class="md">' + md(a.text) + (a.streaming ? '<span class="cursor">▊</span>' : '') + '</div></div>';
+        } else if (a.type === 'note' && a.tone === 'cause') {
+          pending.push({ t: '✦ root cause identified', id: a.id, cls: 'warn' });
+        } else if (a.type === 'summary') {
+          flush('activity');
+          h += '<div class="chat-sum">══ RUN ' + esc(a.status) + ' · ' + S.metrics.tools + ' tool calls · ' + S.metrics.testsPass + ' tests ✓ · ' + fmtDur(a.durationMs) + ' · ' + num(S.metrics.inTok + S.metrics.outTok) + ' tokens ══</div>';
+        } else {
+          const c = chipFor(a); if (c) pending.push(c);
+        }
+      });
+      flush(S.status === 'running' ? 'activity · live' : 'activity');
+      if (!h) h = '<div class="placeholder">conversation begins when the run starts…</div>';
+      DOM.chat.innerHTML = h;
+      D.chat = 0;
+      maybeTail();
+    }
+
+    /* ================= genui ================= */
+    function renderGenui() {
+      const m = S.metrics;
+      const done = S.plan.filter(t => t.status === 'done').length;
+      const pct = S.plan.length ? Math.round(done / S.plan.length * 100) : 0;
+      const tot = m.testsPass + m.testsFail;
+      const file = S.acts.get('file1');
+      const vr = S.acts.get('v_rspec'), vc = S.acts.get('v_rubo');
+      const wire = S.journal.slice(-7).reverse();
+      let h = '<div class="wgrid">';
+      h += '<div class="widget">' + boxTitle('MISSION PROGRESS', '#3dff8b')
+        + '<div class="big-num">' + pct + '%</div><div class="big-sub">' + done + ' of ' + (S.plan.length || 4) + ' tasks complete · run ' + esc(S.runId) + '</div>'
+        + '<div class="segbar">' + (S.plan.length ? S.plan : [{ status: 'todo' }, { status: 'todo' }, { status: 'todo' }, { status: 'todo' }]).map(t => '<div class="seg ' + (t.status === 'done' ? 'done' : t.status === 'cur' ? 'cur' : '') + '"></div>').join('') + '</div>'
+        + S.plan.map((t, i) => '<div class="taskrow ' + t.status + '"><span class="ti">' + (t.status === 'done' ? '✓' : t.status === 'cur' ? SPIN : '○') + '</span><span class="tl">' + (i + 1) + '. ' + esc(t.label) + '</span></div>').join('')
+        + '</div>';
+      h += '<div class="widget">' + boxTitle('QUALITY GATE', '#39d7ff')
+        + '<div class="tile-row"><div class="tile"><div class="tl">RSPEC</div><div class="big-num ' + (m.testsFail ? 'amb' : '') + '">' + (tot ? m.testsPass + '/' + tot : '—') + '</div><div class="big-sub">' + (vr && vr.status === 'ok' ? '✓ passed · ' + fmtDur(vr.durationMs) : m.testsFail ? '✗ ' + m.testsFail + ' failing (reproduced)' : 'awaiting verification') + '</div></div>'
+        + '<div class="tile"><div class="tl">RUBOCOP</div><div class="big-num cyn" style="font-size:20px">' + (vc && vc.status === 'ok' ? 'CLEAN' : '—') + '</div><div class="big-sub">' + (vc && vc.status === 'ok' ? 'no offenses · ' + fmtDur(vc.durationMs) : 'pending') + '</div></div></div>'
+        + '<div class="big-sub" style="margin-top:8px">before: 10/12 → target: 12/12 · boundary contract enforced</div></div>';
+      h += '<div class="widget">' + boxTitle('TOKEN ECONOMICS', '#7aa8ff')
+        + '<div class="kv"><span class="k">input ●</span><span class="v">' + num(m.inTok) + '</span></div>'
+        + '<div class="meter" style="margin:3px 0 7px"><div class="meter-fill" style="width:' + Math.min(100, m.inTok / 60) + '%"></div></div>'
+        + '<div class="kv"><span class="k">output ●</span><span class="v">' + num(m.outTok) + '</span></div>'
+        + '<div class="meter" style="margin:3px 0 7px"><div class="meter-fill amb" style="width:' + Math.min(100, m.outTok / 20) + '%"></div></div>'
+        + '<div class="kv"><span class="k">context ◆</span><span class="v">' + m.ctx + '% · peak ' + m.ctxPeak + '%</span></div>'
+        + '<div class="meter" style="margin:3px 0 2px"><div class="meter-fill cyn" style="width:' + Math.min(100, m.ctx) + '%"></div></div>'
+        + '<div class="big-sub">● provider-measured · ◆ estimated</div></div>';
+      h += '<div class="widget">' + boxTitle('CHANGESET', '#b48bff')
+        + (file ? '<div class="filepath">' + esc(file.path) + '</div><div class="big-sub"><span class="fs-add">+' + DS.add + '</span> <span class="fs-del">−' + DS.del + '</span> · ' + (file.status === 'applied' ? 'applied ✓' : 'proposed — awaiting approval') + '</div>'
+          + '<div class="btnrow"><button class="btn" data-act="output" data-id="file1">⤢ VIEW DIFF</button><button class="btn cyn" data-act="jump" data-id="file1">▤ INSPECT</button></div>'
+          : '<div class="placeholder">no changes yet…</div>') + '</div>';
+      h += '<div class="widget">' + boxTitle('AGENT MESH', '#ff5fd0')
+        + (Object.keys(S.agents).length ? Object.keys(S.agents).map(k => {
+          const a = S.agents[k];
+          const col = a.status === 'running' ? 'var(--cyn)' : a.status === 'completed' ? 'var(--grn)' : 'var(--mut)';
+          return '<div class="agentrow"><span style="color:' + col + '">' + (a.status === 'running' ? SPIN : a.status === 'completed' ? '✓' : '●') + '</span><span class="an">' + esc(a.name) + '</span><span class="ar">' + esc(a.role) + '</span><span class="as" style="color:' + col + '">' + esc(a.status) + ' · ' + a.events + ' evt</span></div>';
+        }).join('') : '<div class="placeholder">runtime idle</div>') + '</div>';
+      h += '<div class="widget">' + boxTitle('LIVE WIRE', '#ffb02e')
+        + (wire.length ? wire.map(e => '<div class="lc"><b>' + fmtTms(e.ts) + '</b> <span style="color:' + kindColor(e) + '">' + esc(e.kind) + '</span> ' + esc(traceDetail(e).slice(0, 52)) + '</div>').join('') : '<div class="placeholder">no events yet…</div>') + '</div>';
+      h += '</div>';
+      DOM.genui.innerHTML = h;
+    }
+
+    /* ================= observatory ================= */
+    function renderObs() {
+      const m = S.metrics;
+      const scale = Math.max(35000, S.simNow, 1);
+      const rows = S.order.map(id => S.acts.get(id)).filter(a => a && a.simStart != null && (a.type === 'tool' || a.type === 'file' || a.type === 'subs'));
+      const tps = S.elapsed > 0 ? (m.outTok / (S.elapsed / 1000)) : 0;
+      let h = '<div class="obs-sec">';
+      h += '<div class="msec" style="margin-top:10px"><div class="msec-h">RUN TELEMETRY</div><div class="tile-row">'
+        + '<div class="tile"><div class="tl">EVENTS ●</div><div class="big-num" style="font-size:20px">' + S.seq + '</div></div>'
+        + '<div class="tile"><div class="tl">TOOL CALLS ●</div><div class="big-num" style="font-size:20px">' + m.tools + '</div></div>'
+        + '<div class="tile"><div class="tl">ELAPSED</div><div class="big-num amb" style="font-size:20px">' + fmtClk(S.elapsed) + '</div></div>'
+        + '<div class="tile"><div class="tl">TOK/S ◆</div><div class="big-num cyn" style="font-size:20px">' + tps.toFixed(1) + '</div></div></div></div>';
+      h += '<div class="msec"><div class="msec-h">EXECUTION WATERFALL · measured ●</div>';
+      if (!rows.length) h += '<div class="placeholder">waiting for execution spans…</div>';
+      else h += rows.map(a => {
+        const running = a.status === 'running' || a.status === 'requested' || (a.type === 'subs' && a.status === 'running');
+        const dur = a.simDur != null ? a.simDur : Math.max(0, S.simNow - a.simStart);
+        const left = Math.min(99, a.simStart / scale * 100);
+        const w = Math.max(.6, Math.min(100 - left, dur / scale * 100));
+        const col = a.type === 'subs' ? CAT_COLORS.subagent : a.type === 'file' ? CAT_COLORS.file : (CAT_COLORS[a.category] || '#3dff8b');
+        const label = a.type === 'subs' ? 'subagents ×2' : a.type === 'file' ? 'edit · token_validator' : a.name;
+        return '<div class="wf-row' + (S.selected === a.id ? ' sel' : '') + '" data-id="' + a.id + '"><span class="wf-label">' + esc(label) + '</span><div class="wf-track"><div class="wf-bar' + (running ? ' running' : '') + '" style="left:' + left + '%;width:' + w + '%;background:' + col + ';box-shadow:0 0 8px ' + col + '66"></div></div><span class="wf-dur">' + (running ? 'live' : fmtDur(dur)) + '</span></div>';
+      }).join('');
+      h += '<div class="legend">' + Object.keys(CAT_COLORS).map(k => '<span><i class="lg-dot" style="background:' + CAT_COLORS[k] + '"></i>' + catLabel(k) + '</span>').join('') + '</div></div>';
+      const vals = S.buckets.concat([S.bucketCur]);
+      const max = Math.max(4, Math.max.apply(null, vals));
+      const pts = vals.map((v, i) => (i * (600 / (vals.length - 1))).toFixed(1) + ',' + (66 - (v / max) * 58).toFixed(1)).join(' ');
+      h += '<div class="msec"><div class="msec-h">EVENT THROUGHPUT · last 60s ●</div>'
+        + '<svg class="spark" viewBox="0 0 600 70" preserveAspectRatio="none" aria-hidden="true">'
+        + '<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3dff8b" stop-opacity=".35"/><stop offset="1" stop-color="#3dff8b" stop-opacity="0"/></linearGradient></defs>'
+        + '<polygon points="0,70 ' + pts + ' 600,70" fill="url(#sg)"/>'
+        + '<polyline points="' + pts + '" fill="none" stroke="#3dff8b" stroke-width="1.5"/>'
+        + '</svg><div class="big-sub">peak ' + max + ' evt/s · journal ' + S.seq + ' events · hash <span class="hash">' + hashHex() + '</span></div></div>';
+      h += '<div class="msec"><div class="msec-h">TOKENS PER TURN ●</div>';
+      if (!m.perTurn.length) h += '<div class="placeholder">no usage reports yet…</div>';
+      else {
+        const maxT = Math.max.apply(null, m.perTurn.map(t => t.inTok + t.outTok));
+        h += m.perTurn.map(t => '<div class="mixrow"><span class="mk" style="color:var(--mut)">turn ' + t.turn + '</span><div class="mixbar"><i style="width:' + ((t.inTok + t.outTok) / maxT * 100) + '%;background:linear-gradient(90deg,#27a35f,#39d7ff)"></i></div><span style="color:var(--txt);text-align:right">' + num(t.inTok + t.outTok) + '</span></div>').join('');
+      }
+      h += '</div>';
+      const kinds = Object.keys(S.kindCounts).sort((a, b) => S.kindCounts[b] - S.kindCounts[a]).slice(0, 9);
+      const maxK = kinds.length ? S.kindCounts[kinds[0]] : 1;
+      h += '<div class="msec"><div class="msec-h">EVENT MIX ●</div>'
+        + kinds.map(k => '<div class="mixrow"><span class="mk" style="color:' + (KIND_COLORS[k] || '#5f8a70') + '">' + esc(k) + '</span><div class="mixbar"><i style="width:' + (S.kindCounts[k] / maxK * 100) + '%;background:' + (KIND_COLORS[k] || '#5f8a70') + '"></i></div><span style="color:var(--txt);text-align:right">' + S.kindCounts[k] + '</span></div>').join('')
+        + '<div class="big-sub" style="margin-top:6px">● measured · ◆ estimated — raw wire events never pollute the readable timeline; they live here and in TRACE.</div></div>';
+      h += '</div>';
+      DOM.obs.innerHTML = h;
+    }
+
+    /* ================= supervisor ================= */
+    function renderSup() {
+      const pol = S.policies;
+      const saved = S.savedMeta;
+      let h = '<div class="wgrid">';
+      h += '<div class="widget">' + boxTitle('RUN CONTROL', '#ffb02e')
+        + '<div class="big-num ' + (S.status === 'success' ? '' : 'amb') + '" style="font-size:18px">' + esc((STATUS_META[S.status] || [S.status])[0]) + '</div>'
+        + '<div class="big-sub">' + esc(S.runId) + ' · turn ' + S.turn + ' · elapsed ' + fmtClk(S.elapsed) + (S.sessionAllow ? ' · session-allow ✓' : '') + '</div>'
+        + '<div class="btnrow"><button class="btn cyn big" data-act="pause">' + (S.paused ? '▶ RESUME' : '⏸ PAUSE') + '</button><button class="btn red big" data-act="cancel">⏹ CANCEL</button><button class="btn amb big" data-act="newrun">↻ NEW RUN</button></div></div>';
+      h += '<div class="widget">' + boxTitle('APPROVAL POLICY', '#ff5fd0')
+        + [['approveWrites', 'Require approval for file writes', 'applies to the next write proposal'],
+        ['approveShell', 'Require approval for shell commands', 'applies to the next shell call in a new run'],
+        ['progressNotes', 'Emit public progress notes', 'actionable status summaries — never raw chain-of-thought']].map(p =>
+          '<div class="polrow" data-act="policy" data-key="' + p[0] + '"><button class="toggle' + (pol[p[0]] ? ' on' : '') + '" tabindex="-1">[' + (pol[p[0]] ? 'x' : ' ') + ']</button><div><div class="pl">' + p[1] + '</div><div class="pd">' + p[2] + '</div></div></div>').join('')
+        + (S.approval ? '<div class="appr-count" style="margin-top:8px">⚠ pending: <b>' + esc((S.acts.get(S.approval.id) || {}).action || 'decision') + '</b> · timeout <b id="supCount">' + fmtClk(S.approval.remaining * 1000) + '</b></div><div class="appr-actions"><button class="btn grn" data-act="allow_once" data-id="' + S.approval.id + '">ALLOW ONCE</button><button class="btn cyn" data-act="allow_session" data-id="' + S.approval.id + '">ALLOW SESSION</button><button class="btn red" data-act="deny" data-id="' + S.approval.id + '">DENY</button></div>' : '<div class="big-sub" style="margin-top:8px">no pending approvals</div>')
+        + '</div>';
+      h += '<div class="widget">' + boxTitle('AGENT ROSTER', '#39d7ff')
+        + '<table class="roster"><tr><td class="rh">AGENT</td><td class="rh">ROLE</td><td class="rh">STATUS</td><td class="rh">EVENTS</td></tr>'
+        + (Object.keys(S.agents).length ? Object.keys(S.agents).map(k => {
+          const a = S.agents[k];
+          const col = a.status === 'running' ? 'var(--cyn)' : a.status === 'completed' ? 'var(--grn)' : 'var(--mut)';
+          return '<tr><td>' + esc(a.name) + '</td><td style="color:var(--mut)">' + esc(a.role) + '</td><td style="color:' + col + '">' + esc(a.status) + '</td><td>' + a.events + '</td></tr>';
+        }).join('') : '<tr><td colspan="4" style="color:var(--dim)">runtime idle</td></tr>')
+        + '</table></div>';
+      h += '<div class="widget">' + boxTitle('JOURNAL & REPLAY', '#3dff8b')
+        + '<div class="kv"><span class="k">mode</span><span class="v">append-only ●</span></div>'
+        + '<div class="kv"><span class="k">events</span><span class="v">' + S.seq + '</span></div>'
+        + '<div class="kv"><span class="k">chain hash</span><span class="v hash">' + hashHex() + '</span></div>'
+        + '<div class="kv"><span class="k">saved session</span><span class="v">' + (saved ? fmtT(saved.savedAt) + ' · ' + saved.events + ' evt' : 'none yet') + '</span></div>'
+        + '<div class="btnrow"><button class="btn' + (saved ? ' grn' : '') + '" data-act="replay"' + (saved ? '' : ' disabled') + '>⏮ REPLAY SAVED</button><button class="btn" data-act="export_md">⤓ .MD</button><button class="btn" data-act="export_json">⤓ .JSON</button></div>'
+        + '<div class="big-sub" style="margin-top:8px">replay reconstructs the full transcript from the journal through the same reducer — runtime-independent, local or Nexum.</div></div>';
+      h += '</div>';
+      DOM.sup.innerHTML = h;
+    }
+
+    /* ================= views / follow ================= */
+    const VIEW_TITLE = { chat: 'CONVERSATION', activity: 'ACTIVITY TRANSCRIPT', genui: 'GENERATIVE UI', observatory: 'OBSERVATORY', supervisor: 'SUPERVISOR' };
+    function activeScroller() {
+      if (S.view === 'chat') return DOM.chatScroll;
+      if (S.view === 'activity') return S.traceMode ? DOM.traceScroll : DOM.streamScroll;
+      return null;
+    }
+    function maybeTail() {
+      if (!S.follow) return;
+      const sc = activeScroller(); if (!sc) return;
+      S.tailing = true;
+      sc.scrollTop = sc.scrollHeight;
+      requestAnimationFrame(() => { S.tailing = false; });
+    }
+    function updateFollowBtn() {
+      DOM.followBtn.textContent = 'FOLLOW ' + (S.follow ? '▣' : '▢');
+      DOM.followBtn.style.color = S.follow ? 'var(--grn)' : 'var(--mut)';
+    }
+    function setView(v) {
+      S.view = v;
+      $$('.ntab').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+      DOM.centerTitle.textContent = '┤ ' + (VIEW_TITLE[v] || v.toUpperCase()) + (v === 'activity' && S.traceMode ? ' · TRACE' : '') + ' ├';
+      DOM.modeTabs.style.display = v === 'activity' ? 'flex' : 'none';
+      DOM.traceFilter.hidden = !(v === 'activity' && S.traceMode);
+      DOM.followBtn.style.display = activeScroller() ? 'inline-flex' : 'none';
+      DOM.vStream.classList.toggle('active', v === 'activity' && !S.traceMode);
+      DOM.vChat.classList.toggle('active', v === 'chat');
+      DOM.vTrace.classList.toggle('active', v === 'activity' && S.traceMode);
+      DOM.vGenui.classList.toggle('active', v === 'genui');
+      DOM.vObs.classList.toggle('active', v === 'observatory');
+      DOM.vSup.classList.toggle('active', v === 'supervisor');
+      DOM.vtTimeline.classList.toggle('active', !S.traceMode);
+      DOM.vtTrace.classList.toggle('active', S.traceMode);
+      if (v === 'activity' && S.traceMode && S.traceStale) rebuildTrace();
+      if (v === 'chat' && D.chat) renderChat();
+      if (v === 'genui') renderGenui();
+      if (v === 'observatory') renderObs();
+      if (v === 'supervisor') renderSup();
+      updateFollowBtn();
+      maybeTail();
+    }
+    function setMode(m) { S.traceMode = m === 'trace'; setView('activity'); }
+
+    /* ================= selection ================= */
+    function selectActivity(id, scroll) {
+      if (!id || !S.acts.has(id)) return;
+      S.selected = id;
+      S.cardEls.forEach((node, key) => node.classList.toggle('sel', key === id));
+      $$('#trace .trow').forEach(r => r.classList.toggle('sel', r.dataset.id === id));
+      renderInspector();
+      if (scroll) {
+        const node = S.cardEls.get(id);
+        if (node) { S.follow = false; updateFollowBtn(); node.scrollIntoView({ block: 'center' }); node.classList.remove('flash'); void node.offsetWidth; node.classList.add('flash'); }
+      }
+      if (window.innerWidth < 1200) { DOM.inspector.classList.add('open'); DOM.scrim.classList.add('show'); }
+    }
+    function jumpTo(id) {
+      setMode('timeline');
+      selectActivity(id, true);
+    }
+    function viewInTrace(id) {
+      setMode('trace');
+      const ev = S.journal.find(e => e.activityId === id);
+      if (ev) {
+        const row = DOM.trace.querySelector('[data-seq="' + ev.seq + '"]');
+        if (row) { S.follow = false; updateFollowBtn(); row.scrollIntoView({ block: 'center' }); row.classList.add('flash'); }
+      }
+      selectActivity(id, false);
+    }
+
+    /* ================= persistence / export ================= */
+    function saveSession() {
+      if (S.replaying) return;
+      try {
+        const meta = { v: 1, savedAt: Date.now(), runId: S.runId, runNum: S.runNum, events: S.journal.length };
+        localStorage.setItem(SAVE_KEY, JSON.stringify({ meta, journal: S.journal }));
+        S.savedMeta = meta;
+      } catch (e) { }
+    }
+    function loadSavedMeta() {
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (raw) { const d = JSON.parse(raw); S.savedMeta = d.meta; }
+      } catch (e) { }
+    }
+    function replaySaved() {
+      let data = null;
+      try { const raw = localStorage.getItem(SAVE_KEY); if (raw) data = JSON.parse(raw); } catch (e) { }
+      if (!data || !data.journal || !data.journal.length) { toast('No saved session to replay', 'info'); return; }
+      resetProjection();
+      S.replaying = true;
+      S.runId = data.meta.runId; S.runNum = data.meta.runNum;
+      data.journal.forEach(ev => {
+        S.seq = ev.seq; S.hash = hashStep(S.hash, ev);
+        S.journal.push(ev);
+        S.kindCounts[ev.kind] = (S.kindCounts[ev.kind] || 0) + 1;
+        const ag = S.agents[ev.agentId || 'main']; if (ag) ag.events++;
+        reduce(ev);
+      });
+      S.replaying = false;
+      S.traceStale = true;
+      DOM.evtCount.textContent = S.seq + ' evt';
+      if (S.status === 'booting' || S.status === 'running') setStatus('idle');
+      setMode('timeline');
+      renderMission(); renderInspector(); renderSess();
+      toast('Session replayed from journal · ' + S.seq + ' events', 'ok');
+    }
+    function download(name, text, mime) {
+      const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
+    }
+    const FENCE = '\x60\x60\x60';
+    function exportMd() {
+      if (!S.journal.length) { toast('Nothing to export yet', 'info'); return; }
+      const m = S.metrics;
+      const L = ['# TERMINA — Activity Transcript', '', '- Session: rails-auth-fix', '- Run: ' + S.runId + ' · #A' + S.runNum, '- Provider: OpenCode · Model: auto', '- Status: **' + S.status.toUpperCase() + '** · Duration: ' + fmtDur(S.elapsed), '- Journal: ' + S.seq + ' events · chain hash ' + hashHex(), ''];
+      S.order.forEach(id => {
+        const a = S.acts.get(id);
+        switch (a.type) {
+          case 'user': L.push('## ❯ User · ' + fmtT(a.ts), '', a.text, ''); break;
+          case 'phase': L.push('## ◈ ' + a.n + '. ' + a.title, ''); break;
+          case 'runstart': L.push('## ✦ Agent run started', '', '- Workspace: ./my-rails-app', '- MCP tools: 7 connected', '- Model: opencode/auto', ''); break;
+          case 'plan': L.push('### Execution plan', '', S.plan.map((t, i) => '- [' + (t.status === 'done' ? 'x' : ' ') + '] ' + (i + 1) + '. ' + t.label).join('\n'), ''); break;
+          case 'skill': L.push('- ✓ skill loaded: ' + a.names, ''); break;
+          case 'note': L.push('- ✦ ' + a.text, ''); break;
+          case 'autoapprove': L.push('- ✓ auto-approved: ' + a.text, ''); break;
+          case 'tool':
+            L.push('### ' + (a.status === 'ok' ? '✓' : a.status === 'fail_expected' ? '✗' : '◌') + ' ' + a.name + ' · ' + fmtDur(a.durationMs), '', catLabel(a.category) + (a.meta ? ' · ' + a.meta : '') + (a.exitCode != null ? ' · exit ' + a.exitCode : ''));
+            if (a.cmd) L.push('', '$ ' + a.cmd);
+            if (a.result) L.push('', a.result);
+            if (a.output) L.push('', FENCE, a.output, FENCE);
+            L.push(''); break;
+          case 'subs':
+            L.push('### Subagent execution', '');
+            a.workers.forEach(w => { L.push('- **' + w.name + '** · ' + w.role + ' · ' + w.status); if (w.finding) L.push('  - ↳ ' + w.finding); w.calls.forEach(c => L.push('  - ✓ ' + c.name + ' · ' + fmtDur(c.dur))); });
+            L.push(''); break;
+          case 'file':
+            L.push('### ✎ ' + a.path + ' · ' + a.status, '', '+' + DS.add + ' −' + DS.del + ' lines', '', FENCE + 'diff', a.diff, FENCE, ''); break;
+          case 'approval': L.push('### ⚠ Approval · ' + a.action, '', '- Decision: **' + (a.status || 'pending') + '**' + (a.wallDur != null ? ' after ' + fmtDur(a.wallDur) : ''), '- ' + a.detail, ''); break;
+          case 'assistant': L.push('## ✦ Assistant · ' + fmtT(a.ts), '', a.text, ''); break;
+          case 'error': L.push('### ✗ ' + a.title, '', a.text, '', a.recovery, ''); break;
+          case 'summary':
+            L.push('## Run summary', '', '| metric | value |', '|---|---|', '| status | ' + a.status + ' |', '| model turns | ' + m.turns + ' |', '| tool calls | ' + m.tools + ' |', '| files modified | ' + m.files + ' |', '| tests | ' + m.testsPass + ' passed' + (m.testsFail ? ', ' + m.testsFail + ' failed' : '') + ' |', '| errors | ' + m.errors + ' |', '| duration | ' + fmtDur(a.durationMs) + ' |', '| input tokens ● | ' + num(m.inTok) + ' |', '| output tokens ● | ' + num(m.outTok) + ' |', '| context peak ◆ | ' + m.ctxPeak + '% |', ''); break;
+        }
+      });
+      L.push('---', '● measured · ◆ estimated', 'Generated by TERMINA · ' + new Date().toISOString());
+      download('termina-' + S.runId + '.md', L.join('\n'), 'text/markdown;charset=utf-8');
+      toast('Transcript exported · .md', 'ok');
+    }
+    function exportJson() {
+      if (!S.journal.length) { toast('Nothing to export yet', 'info'); return; }
+      download('termina-' + S.runId + '-journal.json', JSON.stringify({ session: 'rails-auth-fix', runId: S.runId, exportedAt: new Date().toISOString(), hash: hashHex(), events: S.journal }, null, 2), 'application/json');
+      toast('Execution journal exported · .json', 'ok');
+    }
+    function copyText(text, label) {
+      const done = () => toast(label || 'Copied to clipboard ✓', 'ok');
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done)); }
+      else fallbackCopy(text, done);
+    }
+    function fallbackCopy(text, done) {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) { toast('Copy failed', 'err'); }
+      ta.remove();
+    }
+    function copyJson(id) {
+      const a = S.acts.get(id); if (!a) return;
+      const evs = S.journal.filter(e => e.activityId === id);
+      const out = { activity: { id: a.id, type: a.type, status: a.status, ts: a.ts, durationMs: a.durationMs, args: a.args, result: a.result }, events: evs };
+      copyText(JSON.stringify(out, null, 2), 'Event JSON copied ✓');
+    }
+
+    /* ================= artifact / toast ================= */
+    function openArtifact(title, text, name) {
+      S.artText = text; S.artName = name || 'output';
+      DOM.artTitle.textContent = '┤ ' + title + ' ├';
+      DOM.artBody.textContent = text;
+      DOM.artifact.classList.add('open');
+    }
+    function closeArtifact() { DOM.artifact.classList.remove('open'); }
+    function openOutput(id) {
+      const a = S.acts.get(id); if (!a) return;
+      if (a.diff) openArtifact(a.path + ' — working diff', a.diff, 'token_validator.diff');
+      else if (a.output) openArtifact((a.name || a.type) + ' — full output', a.output, (a.name || 'output') + '.txt');
+    }
+    function toast(msg, tone) {
+      const t = document.createElement('div');
+      t.className = 'toast ' + (tone || 'ok');
+      t.textContent = msg;
+      t.addEventListener('click', () => t.remove());
+      DOM.toasts.appendChild(t);
+      while (DOM.toasts.children.length > 4) DOM.toasts.firstChild.remove();
+      setTimeout(() => { if (t.parentNode) t.remove(); }, 2800);
+    }
+
+    /* ================= palette ================= */
+    function getCommands() {
+      return [
+        { id: 'newrun', label: '↻ New run', hint: 'restart the Rails scenario', kw: 'restart replay new' },
+        { id: 'pause', label: (S.paused ? '▶ Resume run' : '⏸ Pause run'), hint: 'P', kw: 'pause resume freeze' },
+        { id: 'cancel', label: '⏹ Cancel run', hint: 'journal preserved', kw: 'stop abort cancel' },
+        { id: 'export_md', label: '⤓ Export transcript (.md)', hint: 'full activity record', kw: 'export markdown download save' },
+        { id: 'export_json', label: '⤓ Export execution journal (.json)', hint: 'append-only raw events', kw: 'export json journal trace' },
+        { id: 'replay', label: '⏮ Replay last saved session', hint: S.savedMeta ? fmtT(S.savedMeta.savedAt) + ' · ' + S.savedMeta.events + ' evt' : 'no saved session', kw: 'replay restore session', disabled: !S.savedMeta },
+        { id: 'view_chat', label: '▤ View: Conversation', hint: '1', kw: 'chat conversation' },
+        { id: 'view_activity', label: '▤ View: Activity timeline', hint: '2', kw: 'activity timeline transcript' },
+        { id: 'view_trace', label: '▤ View: Execution trace', hint: 'T', kw: 'trace debug raw wire' },
+        { id: 'view_genui', label: '▤ View: Generative UI', hint: '3', kw: 'genui widgets dashboard' },
+        { id: 'view_obs', label: '▤ View: Observatory', hint: '4', kw: 'observatory telemetry waterfall metrics' },
+        { id: 'view_sup', label: '▤ View: Supervisor', hint: '5', kw: 'supervisor policy approval agents' },
+        { id: 'sound', label: (S.sound ? '🔇 Mute sound' : '🔊 Enable sound'), hint: 'event feedback', kw: 'sound mute audio' },
+        { id: 'follow', label: (S.follow ? '▢ Disable follow tail' : '▣ Enable follow tail'), hint: 'F', kw: 'follow scroll tail' },
+        { id: 'clear_sel', label: '✕ Clear inspector selection', hint: 'esc', kw: 'clear deselect inspector' }
+      ];
+    }
+    function renderPal() {
+      const q = DOM.palInput.value.trim().toLowerCase();
+      S.palItems = getCommands().filter(c => !q || (c.label + ' ' + c.kw).toLowerCase().indexOf(q) >= 0);
+      if (S.palIdx >= S.palItems.length) S.palIdx = Math.max(0, S.palItems.length - 1);
+      DOM.palList.innerHTML = S.palItems.map((c, i) => '<button class="pal-item' + (i === S.palIdx ? ' active' : '') + (c.disabled ? ' disabled' : '') + '" data-act="pal_item" data-cmd="' + c.id + '"><span>' + esc(c.label) + '</span><span class="ph">' + esc(c.hint) + '</span></button>').join('') || '<div class="placeholder" style="padding:10px 12px">no matching command</div>';
+    }
+    function openPalette() { DOM.palette.classList.add('open'); DOM.palInput.value = ''; S.palIdx = 0; renderPal(); setTimeout(() => DOM.palInput.focus(), 30); }
+    function closePalette() { DOM.palette.classList.remove('open'); }
+    function execCommand(id) {
+      closePalette();
+      Sound.play('click');
+      switch (id) {
+        case 'newrun': startRun(true); setMode('timeline'); toast('New run initialized · #A' + S.runNum, 'info'); break;
+        case 'pause': togglePause(); break;
+        case 'cancel': cancelRun(); break;
+        case 'export_md': exportMd(); break;
+        case 'export_json': exportJson(); break;
+        case 'replay': replaySaved(); break;
+        case 'view_chat': setView('chat'); break;
+        case 'view_activity': setMode('timeline'); break;
+        case 'view_trace': setMode('trace'); break;
+        case 'view_genui': setView('genui'); break;
+        case 'view_obs': setView('observatory'); break;
+        case 'view_sup': setView('supervisor'); break;
+        case 'sound': toggleSound(); break;
+        case 'follow': S.follow = !S.follow; updateFollowBtn(); maybeTail(); break;
+        case 'clear_sel': S.selected = null; S.cardEls.forEach(n => n.classList.remove('sel')); $$('#trace .trow').forEach(r => r.classList.remove('sel')); renderInspector(); break;
+      }
+    }
+    function toggleSound() {
+      S.sound = !S.sound;
+      DOM.sndBtn.textContent = 'SND ' + (S.sound ? '▣ ON' : '▢ OFF');
+      DOM.sndBtn.setAttribute('aria-pressed', String(S.sound));
+      if (S.sound) { Sound.ensure(); Sound.play('ok'); }
+      toast(S.sound ? 'Sound on — subtle event feedback' : 'Sound muted', 'info');
+    }
+
+    /* ================= panels ================= */
+    function closePanels() {
+      DOM.mission.classList.remove('open');
+      DOM.inspector.classList.remove('open');
+      DOM.scrim.classList.remove('show');
+    }
+    function togglePanel(which) {
+      const el = which === 'mission' ? DOM.mission : DOM.inspector;
+      const other = which === 'mission' ? DOM.inspector : DOM.mission;
+      other.classList.remove('open');
+      const open = el.classList.toggle('open');
+      DOM.scrim.classList.toggle('show', open);
+    }
+
+    /* ================= delegated actions ================= */
+    function handleAct(act, el) {
+      const id = el.dataset.id;
+      switch (act) {
+        case 'boot_skip': finishBoot(); break;
+        case 'nav': setView(el.dataset.view); Sound.play('click'); break;
+        case 'mode': setMode(el.dataset.mode); Sound.play('click'); break;
+        case 'follow': S.follow = !S.follow; updateFollowBtn(); maybeTail(); break;
+        case 'snd': toggleSound(); break;
+        case 'send': sendMessage(); break;
+        case 'expand': { const a = S.acts.get(id); if (a) { a.ui.expanded = !a.ui.expanded; patchCard(id); } break; }
+        case 'diff': { const a = S.acts.get(id); if (a) { a.ui.diffOpen = !a.ui.diffOpen; patchCard(id); } break; }
+        case 'output': openOutput(id); break;
+        case 'allow_once': resolveApproval('allow_once'); break;
+        case 'allow_session': resolveApproval('allow_session'); break;
+        case 'deny': resolveApproval('deny'); break;
+        case 'reapprove': { const a = S.acts.get(id); if (a && a.apPayload) { S.apprCounter++; requestApproval(Object.assign({ id: 'appr_' + S.apprCounter }, a.apPayload)); } break; }
+        case 'newrun': execCommand('newrun'); break;
+        case 'pause': togglePause(); break;
+        case 'cancel': cancelRun(); break;
+        case 'export_md': exportMd(); break;
+        case 'export_json': exportJson(); break;
+        case 'replay': replaySaved(); break;
+        case 'jump': jumpTo(id); break;
+        case 'copyjson': copyJson(id); break;
+        case 'viewtrace': viewInTrace(id); break;
+        case 'pal_open': openPalette(); break;
+        case 'pal_close': closePalette(); break;
+        case 'pal_item': { const c = S.palItems.find(x => x.id === el.dataset.cmd); if (c && !c.disabled) execCommand(c.id); break; }
+        case 'art_close': closeArtifact(); break;
+        case 'art_copy': copyText(S.artText, 'Output copied ✓'); break;
+        case 'art_dl': download(S.artName + '.txt', S.artText); toast('Artifact downloaded', 'ok'); break;
+        case 'mission_toggle': togglePanel('mission'); break;
+        case 'inspector_toggle': togglePanel('inspector'); break;
+        case 'panel_close': closePanels(); break;
+        case 'scrim': closePanels(); break;
+        case 'policy': { const k = el.dataset.key; S.policies[k] = !S.policies[k]; renderSup(); toast('Policy updated: ' + k + ' → ' + (S.policies[k] ? 'ON' : 'OFF'), 'info'); break; }
+      }
+    }
+    document.addEventListener('click', e => {
+      const actEl = e.target.closest('[data-act]');
+      if (actEl) { handleAct(actEl.dataset.act, actEl); return; }
+      const trow = e.target.closest('.trow');
+      if (trow && trow.dataset.id) { selectActivity(trow.dataset.id, false); return; }
+      const wf = e.target.closest('.wf-row');
+      if (wf && wf.dataset.id) { selectActivity(wf.dataset.id, false); return; }
+      const card = e.target.closest('.card');
+      if (card && card.dataset.id) { selectActivity(card.dataset.id, false); return; }
+      if (DOM.palette.classList.contains('open') && !e.target.closest('.pal-box')) closePalette();
+      if (DOM.artifact.classList.contains('open') && !e.target.closest('.art-box')) closeArtifact();
+    });
+
+    /* ================= keyboard ================= */
+    document.addEventListener('keydown', e => {
+      if (!S.booted) { if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') finishBoot(); return; }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); DOM.palette.classList.contains('open') ? closePalette() : openPalette(); return; }
+      if (DOM.palette.classList.contains('open')) {
+        if (e.key === 'Escape') { closePalette(); return; }
+        if (e.key === 'ArrowDown') { e.preventDefault(); S.palIdx = Math.min(S.palItems.length - 1, S.palIdx + 1); renderPal(); return; }
+        if (e.key === 'ArrowUp') { e.preventDefault(); S.palIdx = Math.max(0, S.palIdx - 1); renderPal(); return; }
+        if (e.key === 'Enter') { e.preventDefault(); const c = S.palItems[S.palIdx]; if (c && !c.disabled) execCommand(c.id); return; }
+        return;
+      }
+      if (DOM.artifact.classList.contains('open')) { if (e.key === 'Escape') closeArtifact(); return; }
+      if (e.key === 'Escape') { closePanels(); return; }
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
+      const views = { Digit1: 'chat', Digit2: 'activity', Digit3: 'genui', Digit4: 'observatory', Digit5: 'supervisor' };
+      if (views[e.code]) { setView(views[e.code]); return; }
+      const k = e.key.toLowerCase();
+      if (k === 't') { setMode(S.traceMode ? 'timeline' : 'trace'); }
+      else if (k === 'f') { S.follow = !S.follow; updateFollowBtn(); maybeTail(); }
+      else if (k === 'p') { togglePause(); }
+      else if (k === 'm' && window.innerWidth < 900) { togglePanel('mission'); }
+      else if (k === 'i' && window.innerWidth < 1200) { togglePanel('inspector'); }
+      else if (k === '?') { openPalette(); }
+    });
+    DOM.msg.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); sendMessage(); }
+    });
+    DOM.palInput.addEventListener('input', () => { S.palIdx = 0; renderPal(); });
+    DOM.traceFilter.addEventListener('input', applyTraceFilter);
+
+    /* ================= scroll / resize ================= */
+    [DOM.streamScroll, DOM.chatScroll, DOM.traceScroll].forEach(sc => {
+      sc.addEventListener('scroll', () => {
+        if (S.tailing) return;
+        if (activeScroller() !== sc) return;
+        const near = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 30;
+        if (near !== S.follow) { S.follow = near; updateFollowBtn(); }
+      }, { passive: true });
+    });
+    window.addEventListener('resize', () => { if (window.innerWidth >= 1200) closePanels(); });
+
+    /* ================= intervals ================= */
+    setInterval(() => Sched.tick(50), 50);
+    const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+    let frameIdx = 0;
+    setInterval(() => { frameIdx = (frameIdx + 1) % FRAMES.length; $$('.spin').forEach(el => { el.textContent = FRAMES[frameIdx]; }); }, 90);
+    let lastElapsedTs = performance.now(), lastSec = -1;
+    setInterval(() => {
+      const now = performance.now();
+      const dt = now - lastElapsedTs; lastElapsedTs = now;
+      if ((S.status === 'running' || S.status === 'awaiting') && !S.paused) S.elapsed += dt;
+      const sec = Math.floor(S.elapsed / 1000);
+      if (sec !== lastSec) { lastSec = sec; DOM.sessElapsed.textContent = fmtClk(S.elapsed); }
+      if (S.approval && !S.paused) {
+        S.approval.remaining -= dt / 1000;
+        if (S.approval.remaining <= 0) { resolveApproval('timeout'); }
+        else {
+          const t = fmtClk(S.approval.remaining * 1000);
+          const c1 = $('#apprCount'); if (c1) c1.textContent = t;
+          const c2 = $('#supCount'); if (c2) c2.textContent = t;
+        }
+      }
+      $$('#stream .live').forEach(sp => {
+        const st = parseFloat(sp.dataset.simstart);
+        sp.textContent = fmtDur(Math.max(0, S.simNow - st));
+      });
+    }, 250);
+    setInterval(() => {
+      if (D.mission) renderMission();
+      if (D.insp) renderInspector();
+      if (D.sess) renderSess();
+      if (S.view === 'chat' && D.chat) renderChat();
+      if (S.view === 'genui') renderGenui();
+      if (S.view === 'observatory') renderObs();
+      if (S.view === 'supervisor') renderSup();
+    }, 400);
+    let clockN = 0;
+    setInterval(() => {
+      clockN++;
+      const d = new Date();
+      DOM.clock.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+      if (clockN % 3 === 0) DOM.ping.textContent = 'mcp ' + (10 + Math.floor(Math.random() * 17)) + 'ms';
+      S.buckets.push(S.bucketCur); S.bucketCur = 0;
+      if (S.buckets.length > 60) S.buckets.shift();
+    }, 1000);
+
+    /* ================= boot ================= */
+    const BOOT_LINES = [
+      'termina core v2.4.1 — agent operations cockpit',
+      'bios: phosphor CRT profile ............ [ OK ]',
+      'transcript reducer .................... [ OK ]',
+      'append-only execution journal ......... [ OK ]',
+      'runtime adapter: local / nexum ........ [ OK ]',
+      'mcp: filesystem shell search git ...... [ 7/7 ]',
+      'provider: opencode · model: auto ...... [ OK ]',
+      'normalized event contract v3 .......... [ OK ]',
+      'session: rails-auth-fix ............... [ READY ]'
+    ];
+    let bootTimer = null;
+    function finishBoot() {
+      if (S.booted) return;
+      S.booted = true;
+      if (bootTimer) clearInterval(bootTimer);
+      DOM.boot.classList.add('done');
+      setTimeout(() => { DOM.boot.style.display = 'none'; }, 400);
+      DOM.app.classList.add('poweron');
+      DOM.msg.disabled = false;
+      S.lastTick = performance.now();
+      startRun(false);
+      setMode('timeline');
+      setTimeout(() => DOM.msg.focus(), 450);
+    }
+    function runBoot() {
+      if (RM) {
+        DOM.bootLines.innerHTML = BOOT_LINES.map(l => '<div>' + esc(l).replace(/\[ (OK|7\/7|READY) \]/, '<span class="ok">[ $1 ]</span>') + '</div>').join('');
+        setTimeout(finishBoot, 250);
+        return;
+      }
+      let i = 0;
+      bootTimer = setInterval(() => {
+        if (i >= BOOT_LINES.length) { clearInterval(bootTimer); bootTimer = null; setTimeout(finishBoot, 380); return; }
+        const div = document.createElement('div');
+        div.innerHTML = esc(BOOT_LINES[i]).replace(/\[ (OK|7\/7|READY) \]/, '<span class="ok">[ $1 ]</span>');
+        DOM.bootLines.appendChild(div);
+        i++;
+      }, 85);
+    }
+    window.addEventListener('error', () => { if (!S.booted) finishBoot(); });
+
+    /* ================= init ================= */
+    loadSavedMeta();
+    renderMission();
+    renderInspector();
+    renderSess();
+    setView('activity');
+    updateFollowBtn();
+    runBoot();
+  </script>
+</body>
+
+</html>
