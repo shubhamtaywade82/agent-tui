@@ -14,4 +14,6 @@
 export * from './types.js';
 export * from './reducer.js';
 export * from './callbacks.js';
+export * from './journal.js';
+export * from './control.js';
 export * from './ollama-bridge.js';

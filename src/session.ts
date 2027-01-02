@@ -11,6 +11,11 @@ import { resolve } from 'node:path';
 import { loadConfig, resolvePath } from './config.js';
 import { log } from './logger.js';
 import type { ChatMessage } from './providers.js';
+import {
+  exportTranscriptMarkdown,
+  type JournalRecord,
+} from './transcript/journal.js';
+import type { TranscriptEvent } from './transcript/types.js';
 
 export interface SessionMeta {
   id: string;
@@ -21,10 +26,14 @@ export interface SessionMeta {
   model: string;
   messageCount: number;
   archived?: boolean;
+  journalHash?: string;
+  runId?: string;
+  journalCount?: number;
 }
 
 export interface Session extends SessionMeta {
   messages: ChatMessage[];
+  journal?: JournalRecord[];
 }
 
 function sessionsDir(): string {
@@ -185,4 +194,59 @@ function deriveTitle(messages: ChatMessage[]): string {
   if (!firstUser) return 'Untitled session';
   const text = firstUser.content.replace(/\n/g, ' ').trim();
   return text.length > 60 ? text.slice(0, 57) + '...' : text || 'Untitled session';
+}
+
+/** Save a session together with its append-only execution journal and chain hash. */
+export function saveJournalSession(
+  messages: ChatMessage[],
+  journal: readonly JournalRecord[],
+  opts?: { id?: string; title?: string; provider?: string; model?: string; runId?: string; journalHash?: string },
+): Session {
+  const cfg = loadConfig();
+  const id = opts?.id ?? genId();
+  const existing = opts?.id ? loadSession(opts.id) : undefined;
+  const now = Date.now();
+  const session: Session = {
+    id,
+    title: opts?.title ?? existing?.title ?? deriveTitle(messages),
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+    provider: opts?.provider ?? cfg.provider.active,
+    model: opts?.model ?? cfg.provider[cfg.provider.active].defaultModel,
+    messageCount: messages.length,
+    journalHash: opts?.journalHash,
+    runId: opts?.runId,
+    journalCount: journal.length,
+    messages,
+    journal: [...journal],
+  };
+  writeFileSync(sessionPath(id), JSON.stringify(session, null, 2), 'utf8');
+  log.info('Journal session saved', { id, events: journal.length, hash: opts?.journalHash });
+  return session;
+}
+
+/** Load only the execution journal array from a saved session. */
+export function loadJournalSession(id: string): { records: JournalRecord[]; hash?: string; runId?: string; savedAt: number } | null {
+  const s = loadSession(id);
+  if (!s?.journal) return null;
+  return { records: s.journal, hash: s.journalHash, runId: s.runId, savedAt: s.updatedAt };
+}
+
+/** Export a journaled transcript snapshot directly to Markdown. */
+export function exportJournalSessionMarkdown(
+  events: readonly TranscriptEvent[],
+  outPath: string,
+  meta?: { title?: string; runId?: string; chainHash?: string },
+): string {
+  const md = exportTranscriptMarkdown(events, meta);
+  writeFileSync(outPath, md, 'utf8');
+  log.info('Journal markdown exported', { path: outPath, events: events.length });
+  return outPath;
+}
+
+/** Export raw journal JSON payload to disk. */
+export function exportJournalSessionJson(jsonPayload: string, outPath: string): string {
+  writeFileSync(outPath, jsonPayload, 'utf8');
+  log.info('Journal JSON exported', { path: outPath });
+  return outPath;
 }

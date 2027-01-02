@@ -1,108 +1,61 @@
 /**
  * src/transcript/callbacks.ts
  *
- * The callback contract that the agent engine consumes. The engine never
- * touches `dispatch(...)` directly — it goes through these methods, which
- * wrap `dispatch({ type, ... })`.
- *
- * Why a separate layer instead of just passing `dispatch` to the engine?
- *   1. Engine code stays decoupled from React. `useReducer`'s dispatch
- *      is a React-specific function; the engine should be testable and
- *      runnable without a React reconciler attached.
- *   2. The HTTP SSE server (already exists in src/server.ts) can implement
- *      the same `TranscriptCallbacks` interface and forward events to
- *      connected browsers. No engine change required.
- *   3. The engine stays dumb about ids — `add()` mints them via `nextId`,
- *      so engine code that streams thinking tokens doesn't have to do
- *      `const id = state.nextId; dispatch({type:'add', ev: {...}});` and
- *      risk racing with another concurrent dispatch.
- *
- * Usage from the engine:
- *   ```ts
- *   const thinkId = cb.nextId();
- *   cb.add({ kind: 'thinking', id: thinkId, text: '', streaming: true, timestamp: Date.now() });
- *   for await (const chunk of stream) {
- *     if (chunk.type === 'thinking') cb.append(thinkId, chunk.delta);
- *   }
- *   cb.finish(thinkId, Date.now() - startedAt);
- *   ```
- *
- * The engine reads `thinkId` once and uses it for the whole lifecycle of
- * that thinking event — no risk of dispatch ordering bugs.
+ * Callback contract separating the agent engine from React/renderers.
+ * Factories construct normalized TranscriptEvent payloads with consistent defaults.
  */
 import type { Dispatch } from 'react';
-import type { ElicitationChoice, ElicitationEvent, PlanStatus, ToolStatus, TranscriptEvent, UsageScope } from './types.js';
-import type { TranscriptAction, TranscriptState } from './types.js';
+import type {
+  ElicitationChoice,
+  ElicitationEvent,
+  FileOpKind,
+  FileOpStatus,
+  PlanStatus,
+  RunStatus,
+  SubagentWorker,
+  ToolCategory,
+  ToolStatus,
+  TranscriptAction,
+  TranscriptEvent,
+  TranscriptState,
+  UsageScope,
+  VerificationTests,
+} from './types.js';
 import { mintId } from './types.js';
 
 export interface TranscriptCallbacks {
-  /** Mint the next event id from the state's counter. */
   nextId(): number;
-  /** Append a new event to the transcript. */
   add(ev: TranscriptEvent): void;
-  /** Append a text delta to an existing streaming event (thinking / assistant). Hot path. */
   append(id: number, delta: string): void;
-  /** Merge a partial patch onto an existing event. Refuses to mutate `kind` or `id`. */
   patch(id: number, patch: Readonly<Record<string, unknown>>): void;
-  /** Flip `streaming: false` on an event and stamp the duration. Idempotent. */
   finish(id: number, durationMs?: number): void;
-  /** Drop events before `keepFromIndex`. Used by the context-compaction layer. */
+  finalize(status?: 'success' | 'cancelled', reason?: string): void;
   truncate(keepFromIndex: number): void;
-  /** Reset the events array but preserve the id counter. */
   clear(): void;
 }
 
-/**
- * Build a `TranscriptCallbacks` from a React `dispatch` function plus a
- * state getter. The state getter is needed so `nextId()` can read the
- * current counter without making the engine wait for the next render.
- *
- * Typical wiring (in a hook):
- *   ```ts
- *   const [state, dispatch] = useReducer(transcriptReducer, initialTranscriptState);
- *   const cb = useMemo(() => createTranscriptCallbacks(dispatch, () => state), [dispatch, state]);
- *   ```
- */
 export function createTranscriptCallbacks(
   dispatch: Dispatch<TranscriptAction>,
   getState: () => TranscriptState,
 ): TranscriptCallbacks {
   return {
-    nextId() {
-      return mintId(getState());
-    },
-    add(ev) {
-      dispatch({ type: 'add', ev });
-    },
-    append(id, delta) {
-      dispatch({ type: 'append', id, delta });
-    },
-    patch(id, patch) {
-      dispatch({ type: 'patch', id, patch });
-    },
-    finish(id, durationMs) {
-      dispatch({ type: 'finish', id, durationMs });
-    },
-    truncate(keepFromIndex) {
-      dispatch({ type: 'truncate', keepFromIndex });
-    },
-    clear() {
-      dispatch({ type: 'clear' });
-    },
+    nextId: () => mintId(getState()),
+    add: (ev) => dispatch({ type: 'add', ev }),
+    append: (id, delta) => dispatch({ type: 'append', id, delta }),
+    patch: (id, patch) => dispatch({ type: 'patch', id, patch }),
+    finish: (id, durationMs) => dispatch({ type: 'finish', id, durationMs }),
+    finalize: (status, reason) => dispatch({ type: 'finalize', status, reason }),
+    truncate: (keepFromIndex) => dispatch({ type: 'truncate', keepFromIndex }),
+    clear: () => dispatch({ type: 'clear' }),
   };
 }
 
 /* ------------------------------------------------------------------ *
- * Convenience factories
- *
- * These produce ready-to-dispatch TranscriptEvent objects. Engine code
- * usually wants the raw `{ kind, ... }` literal form for clarity, but
- * for the common shapes (plan, tool, error, usage, elicitation) the
- * factories cut boilerplate and ensure required fields are present.
+ * Event factories
  * ------------------------------------------------------------------ */
 
-export function makeUserEvent(id: number, text: string): TranscriptEvent {
-  return { kind: 'user', id, text, timestamp: Date.now() };
+export function makeUserEvent(id: number, text: string, queued = false): TranscriptEvent {
+  return { kind: 'user', id, text, timestamp: Date.now(), ...(queued ? { queued: true } : {}) };
 }
 
 export function makeThinkingEvent(id: number): TranscriptEvent {
@@ -133,32 +86,69 @@ export function makePlanEvent(
   };
 }
 
+export interface ToolEventExtras {
+  readonly category?: ToolCategory;
+  readonly command?: string;
+  readonly meta?: string;
+  readonly nested?: boolean;
+  readonly parentActivityId?: string;
+  readonly agentId?: string;
+  readonly activityId?: string;
+}
+
 export function makeToolEvent(
   id: number,
   name: string,
   args: Record<string, unknown>,
   toolCallId?: string,
+  extras?: ToolEventExtras,
 ): TranscriptEvent {
+  const now = Date.now();
   return {
     kind: 'tool',
     id,
     name,
     arguments: args,
     status: 'running' as ToolStatus,
-    timestamp: Date.now(),
+    timestamp: now,
+    startedAt: now,
     toolCallId,
+    ...extras,
   };
 }
 
-export function makeErrorEvent(id: number, category: string, message: string, detail?: string): TranscriptEvent {
-  return { kind: 'error', id, category, message, timestamp: Date.now(), detail };
+export function makeFileOpEvent(
+  id: number,
+  op: FileOpKind,
+  path: string,
+  extras: {
+    toPath?: string;
+    status?: FileOpStatus;
+    content?: string;
+    before?: string;
+    after?: string;
+    diff?: string;
+    summary?: readonly string[];
+    bytes?: number;
+  } = {},
+): TranscriptEvent {
+  return { kind: 'file_op', id, op, path, status: 'proposed', timestamp: Date.now(), ...extras };
+}
+
+export function makeErrorEvent(
+  id: number,
+  category: string,
+  message: string,
+  detail?: string,
+  extras?: { title?: string; recovery?: string },
+): TranscriptEvent {
+  return { kind: 'error', id, category, message, timestamp: Date.now(), detail, ...extras };
 }
 
 export function makeUsageEvent(id: number, scope: UsageScope, tokens: number, contextWindow: number): TranscriptEvent {
-  return { kind: 'usage', id, scope, tokens, contextWindow, timestamp: Date.now() };
+  return { kind: 'usage', id, scope, tokens, contextWindow, provenance: 'measured', timestamp: Date.now() };
 }
 
-/** Factory for a system event — UI-level system messages (compaction, skill loaded, model switch). */
 export function makeSystemEvent(id: number, category: string, message: string): TranscriptEvent {
   return { kind: 'system', id, category, message, timestamp: Date.now() };
 }
@@ -168,16 +158,65 @@ export function makeElicitationEvent(
   toolName: string,
   args: Record<string, unknown>,
   prompt: string,
+  extras?: { expiresAt?: number; action?: string; detail?: string; autoApproved?: boolean },
 ): TranscriptEvent {
-  return { kind: 'elicitation', id, toolName, arguments: args, prompt, timestamp: Date.now() };
+  return { kind: 'elicitation', id, toolName, arguments: args, prompt, timestamp: Date.now(), ...extras };
 }
 
-/** Patch helper for resolving an elicitation — keeps the engine terse. */
+export function makeRunEvent(
+  id: number,
+  phase: 'started' | 'completed' | 'cancelled',
+  status: RunStatus,
+  extras: { runId?: string; provider?: string; model?: string; durationMs?: number; reason?: string } = {},
+): TranscriptEvent {
+  return { kind: 'run', id, phase, status, timestamp: Date.now(), ...extras };
+}
+
+export function makeTurnEvent(
+  id: number,
+  phase: 'started' | 'completed',
+  turn: number,
+  durationMs?: number,
+): TranscriptEvent {
+  return { kind: 'turn', id, phase, turn, timestamp: Date.now(), ...(durationMs !== undefined ? { durationMs } : {}) };
+}
+
+export function makePhaseEvent(id: number, n: number, title: string): TranscriptEvent {
+  return { kind: 'phase', id, n, title, timestamp: Date.now() };
+}
+
+export function makeSkillEvent(id: number, names: readonly string[]): TranscriptEvent {
+  return { kind: 'skill', id, names, timestamp: Date.now() };
+}
+
+export function makeNoteEvent(id: number, text: string, tone: 'progress' | 'cause' | 'info' = 'progress'): TranscriptEvent {
+  return { kind: 'note', id, text, tone, timestamp: Date.now() };
+}
+
+export function makeSubagentEvent(
+  id: number,
+  workers: readonly SubagentWorker[],
+  status: 'running' | 'completed' | 'failed' | 'interrupted' = 'running',
+): TranscriptEvent {
+  return { kind: 'subagent', id, workers, status, timestamp: Date.now() };
+}
+
+export function makeModelRouteEvent(id: number, model: string, reason: string): TranscriptEvent {
+  return { kind: 'model_route', id, model, reason, timestamp: Date.now() };
+}
+
+export function makeContextUpdateEvent(id: number, pct: number): TranscriptEvent {
+  return { kind: 'context_update', id, pct, provenance: 'estimated', timestamp: Date.now() };
+}
+
+/* ------------------------------------------------------------------ *
+ * Patch helpers
+ * ------------------------------------------------------------------ */
+
 export function makeElicitationResolutionPatch(choice: ElicitationChoice): Readonly<Record<string, unknown>> {
   return { choice, resolvedAt: Date.now() };
 }
 
-/** Patch helper for a plan status transition. */
 export function makePlanStatusPatch(
   status: PlanStatus,
   extra: { failureReason?: string; note?: string; attempts?: number } = {},
@@ -185,32 +224,34 @@ export function makePlanStatusPatch(
   return { status, ...extra };
 }
 
-/**
- * Patch helper for a completed tool call.
- *
- * Status resolution:
- *   - If `statusOverride` is provided, use it directly (e.g. `'blocked'`
- *     when the ToolCallLedger short-circuits a duplicate call).
- *   - Otherwise: `error` is set → `'error'`, else → `'success'`.
- */
+export interface ToolResultExtras {
+  readonly exitCode?: number;
+  readonly tests?: VerificationTests;
+  readonly expectedFail?: boolean;
+  readonly output?: string;
+}
+
 export function makeToolResultPatch(
   result: string,
   durationMs: number,
   error?: string,
-  statusOverride?: 'success' | 'error' | 'blocked',
+  statusOverride?: ToolStatus,
+  extras?: ToolResultExtras,
 ): Readonly<Record<string, unknown>> {
-  const status = statusOverride
-    ? (statusOverride as ToolStatus)
-    : error
-      ? ('error' as ToolStatus)
-      : ('success' as ToolStatus);
+  const status: ToolStatus = statusOverride
+    ? statusOverride
+    : extras?.expectedFail
+      ? 'fail_expected'
+      : error
+        ? 'error'
+        : 'success';
   return {
     status,
     result,
     durationMs,
     ...(error ? { error } : {}),
+    ...extras,
   };
 }
 
-/** Type-guard helper — re-exported here so engine code can import everything from `transcript/`. */
 export type { ElicitationEvent };

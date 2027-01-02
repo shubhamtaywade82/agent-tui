@@ -16,6 +16,8 @@ export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set([
   'write_files',
   'delete_path',
   'clone_repo',
+  'file_self_issue',
+  'evolve_issue',
 ]);
 
 export function canRememberForSession(toolName: string): boolean {
@@ -44,6 +46,8 @@ export const DANGEROUS_TOOLS = new Set([
   'generate_image',
   'index_document',
   'text_to_speech',
+  'file_self_issue',
+  'evolve_issue',
 ]);
 
 export const SAFE_READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
@@ -61,6 +65,7 @@ export const SAFE_READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'render_ui',
   'search_embeddings',
   'analyze_image',
+  'recall_lessons',
 ]);
 
 export function isDangerousTool(name: string): boolean {

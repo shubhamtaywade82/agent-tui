@@ -35,7 +35,9 @@ export const useOllama = () => {
         if (active !== 'ollama') {
           const llm = await getProviderAsync(cfg);
           const listed = await llm.listModels();
-          const available = active === 'opencode' ? ['auto', ...listed.filter((m) => m !== 'auto')] : listed;
+          const available = active === 'opencode'
+            ? ['auto-free', 'auto', ...listed.filter((m) => m !== 'auto' && m !== 'auto-free')]
+            : listed;
           setProvider(llm);
           setModels(available);
           setHealthCheck({ connected: true, memoryUsage: 0, tokenCount: 0, models: available });

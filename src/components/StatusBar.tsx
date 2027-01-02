@@ -14,6 +14,8 @@ import { appTokens } from '../theme.js';
 import { OllamaClient } from '@nemesis-oss/ollama-sdk';
 import type { ProviderName } from '../config.js';
 import { rawOpenCode, type LLMProvider } from '../providers.js';
+import type { ActivityProjection, TranscriptEvent } from '../transcript/index.js';
+import { CockpitObservatoryView } from './cockpit/CockpitViews.js';
 
 interface LoadedModelInfo {
   name: string;
@@ -29,6 +31,11 @@ interface StatusBarProps {
   theme?: any;
   width?: number;
   isActive?: boolean;
+  projection?: ActivityProjection;
+  events?: readonly TranscriptEvent[];
+  chainHash?: string;
+  journalSeq?: number;
+  onSelectActivity?: (activityId: string) => void;
 }
 
 const StatusBar: React.FC<StatusBarProps> = ({
@@ -39,6 +46,11 @@ const StatusBar: React.FC<StatusBarProps> = ({
   costCapUsd = Number.POSITIVE_INFINITY,
   width = 96,
   isActive = true,
+  projection,
+  events = [],
+  chainHash = '00000000',
+  journalSeq = 0,
+  onSelectActivity,
 }) => {
   const [loadedModels, setLoadedModels] = useState<LoadedModelInfo[]>([]);
   const [vramHistory, setVramHistory] = useState<number[]>([]);
@@ -188,6 +200,20 @@ const StatusBar: React.FC<StatusBarProps> = ({
         <Divider title="Subagent Workers" />
       </Box>
       <WorkersPanel width={Math.max(20, width - 2)} isActive={isActive} />
+
+      {projection ? (
+        <Box marginTop={1} flexDirection="column">
+          <Divider title="Live Run Waterfall & Throughput" />
+          <CockpitObservatoryView
+            projection={projection}
+            events={events}
+            chainHash={chainHash}
+            journalSeq={journalSeq}
+            width={Math.max(24, width - 2)}
+            onSelectActivity={onSelectActivity}
+          />
+        </Box>
+      ) : null}
 
       <Box marginTop={1}>
         <Text color={appTokens.colors.textMuted}>

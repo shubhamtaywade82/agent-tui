@@ -242,3 +242,104 @@ test('streams content, reasoning_details, and fragmented tool calls', async () =
 test('redactText masks OpenCode oc_sk_ API keys', () => {
   assert.equal(redactText('Authorization failed for oc_sk_abcd1234EFGH5678'), 'Authorization failed for ***');
 });
+
+test('auto-free strictly uses Go unlimited free models only', async () => {
+  const seen: string[] = [];
+  let srv!: Awaited<ReturnType<typeof startStubServer>>;
+  srv = await startStubServer((req) => {
+    if (req.path === '/inference/go/v1/models') return json(goCatalog(srv.baseUrl));
+    if (req.path === '/inference/v1/models') return json(generalCatalog(srv.baseUrl));
+    const body = JSON.parse(req.body.toString('utf8')) as { model: string };
+    seen.push(body.model);
+    return json({ error: { message: 'model forbidden' } }, 403);
+  });
+  try {
+    const provider = await makeProvider(srv.baseUrl, { OPENCODE_ROUTING: 'auto-free', OPENCODE_MODEL: 'auto' });
+    await assert.rejects(() => provider.chat({ messages: [{ role: 'user', content: 'hi' }] }));
+    assert.deepEqual(seen, ['go-free-model']);
+    assert.ok(!seen.includes('zen-free-model'));
+    assert.ok(!seen.includes('paid-model'));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('explicit model auto-free overrides free-first and only calls Go unlimited free models', async () => {
+  const seen: string[] = [];
+  let srv!: Awaited<ReturnType<typeof startStubServer>>;
+  srv = await startStubServer((req) => {
+    if (req.path === '/inference/go/v1/models') return json(goCatalog(srv.baseUrl));
+    if (req.path === '/inference/v1/models') return json(generalCatalog(srv.baseUrl));
+    const body = JSON.parse(req.body.toString('utf8')) as { model: string };
+    seen.push(body.model);
+    return json({ error: { message: 'model forbidden' } }, 403);
+  });
+  try {
+    const provider = await makeProvider(srv.baseUrl, { OPENCODE_ROUTING: 'free-first', OPENCODE_MODEL: 'auto' });
+    await assert.rejects(() => provider.chat({ model: 'auto-free', messages: [{ role: 'user', content: 'hi' }] }));
+    assert.deepEqual(seen, ['go-free-model']);
+    assert.ok(!seen.includes('zen-free-model'));
+    assert.ok(!seen.includes('paid-model'));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('auto tries all paid models first and falls back to free models', async () => {
+  const seen: string[] = [];
+  let srv!: Awaited<ReturnType<typeof startStubServer>>;
+  srv = await startStubServer((req) => {
+    if (req.path === '/inference/go/v1/models') return json(goCatalog(srv.baseUrl));
+    if (req.path === '/inference/v1/models') return json(generalCatalog(srv.baseUrl));
+    const body = JSON.parse(req.body.toString('utf8')) as { model: string };
+    seen.push(body.model);
+    if (body.model === 'paid-model') return json({ error: { message: 'quota exhausted' } }, 403);
+    return json(chatCompletion({ content: `ok:${body.model}` }));
+  });
+  try {
+    const provider = await makeProvider(srv.baseUrl, { OPENCODE_ROUTING: 'auto', OPENCODE_MODEL: 'auto' });
+    const res = await provider.chat({ messages: [{ role: 'user', content: 'hi' }] });
+    assert.equal(res.model, 'go-free-model');
+    assert.equal(res.content, 'ok:go-free-model');
+    assert.deepEqual(seen, ['paid-model', 'go-free-model']);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('aborting chatStream does not leave an unhandled finalResult rejection', async () => {
+  const { createServer } = await import('node:http');
+  const unhandled: unknown[] = [];
+  const onUnhandled = (err: unknown) => unhandled.push(err);
+  process.on('unhandledRejection', onUnhandled);
+  const srv = createServer((req, res) => {
+    const port = (srv.address() as { port: number }).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    if (req.url === '/inference/go/v1/models') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(goCatalog(baseUrl)));
+      return;
+    }
+    if (req.url === '/inference/v1/models') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(generalCatalog(baseUrl)));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.write('data: {"choices":[{"delta":{"content":"hel"}}]}\n\n');
+    // Keep SSE stream open until client aborts.
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const baseUrl = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  try {
+    const provider = await makeProvider(baseUrl);
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 50);
+    await assert.rejects(() => provider.chatStream({ messages: [{ role: 'user', content: 'hi' }], signal: ac.signal }));
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(unhandled.length, 0, `unexpected unhandledRejection: ${String(unhandled[0])}`);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    srv.close();
+  }
+});

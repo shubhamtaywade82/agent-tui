@@ -16,7 +16,6 @@ import { ToolCallLedger } from '../utils/tool-loop-guard.js';
 import { loadConfig, type ProviderName } from '../config.js';
 import type { LLMProvider } from '../providers.js';
 import { runAgent } from '../agent.js';
-import { listSessions, loadSession } from '../session.js';
 import { formatEditDiff } from '../toolbox/coding.js';
 import type { ElicitationChoice } from '../transcript/types.js';
 import { log } from '../logger.js';
@@ -29,7 +28,27 @@ import { autoMaxChains } from '../auto-mode.js';
 import { getTaskRuntime, buildTaskPrompt, isPlanSatisfied } from '../tasks.js';
 import { TranscriptView } from './TranscriptView.js';
 import { useTranscript } from '../hooks/useTranscript.js';
-import { runOllamaChat, makeUserEvent, makePlanEvent, makePlanStatusPatch, makeSystemEvent } from '../transcript/index.js';
+import {
+  runOllamaChat,
+  makeUserEvent,
+  makePlanEvent,
+  makePlanStatusPatch,
+  makeSystemEvent,
+  createRunControlState,
+  togglePolicy,
+  toggleRunPause,
+  transitionRunStatus,
+  computeActivityProjection,
+  exportJournalJson,
+  exportTranscriptMarkdown,
+  type ActivityProjection,
+  type ApprovalPolicies,
+  type JournalRecord,
+  type RunControlState,
+  type TranscriptEvent,
+} from '../transcript/index.js';
+import { listSessions, loadJournalSession, loadSession, saveJournalSession } from '../session.js';
+import { extractLessonsFromEvents, recordLessons } from '../self-improve/lessons.js';
 import { useElicitation } from '../hooks/useElicitation.js';
 import { canRememberForSession, isDangerousTool } from '../transcript/elicitation-policy.js';
 import { filterValidHistory, loadHistory, saveHistoryFile } from './chat/history.js';
@@ -42,6 +61,22 @@ export type { ChatMessage } from './chat/types.js';
 export type { PendingContinuation } from './chat/continuation.js';
 
 
+export interface CockpitSnapshot {
+  readonly events: readonly TranscriptEvent[];
+  readonly records: readonly JournalRecord[];
+  readonly projection: ActivityProjection;
+  readonly chainHash: string;
+  readonly control: RunControlState;
+  readonly savedMeta: { savedAt: number; events: number } | null;
+  readonly onPauseToggle: () => void;
+  readonly onCancel: () => void;
+  readonly onNewRun: () => void;
+  readonly onTogglePolicy: (key: keyof ApprovalPolicies) => void;
+  readonly onReplay: () => void;
+  readonly onExportMd: () => void;
+  readonly onExportJson: () => void;
+}
+
 interface ChatProps {
   client: OllamaClient | null; provider?: LLMProvider | null; providerName?: ProviderName; messages: ChatMessage[]; theme?: any; isActive?: boolean;
   onSendMessage: (u?: string, a?: string, t?: string, x?: Partial<ChatMessage>) => void; setMessages?: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
@@ -49,12 +84,15 @@ interface ChatProps {
   isSelectingModel?: boolean; onOpenModal?: (m: 'model' | 'clear' | 'skills') => void;
   /** Auto-continue through tasks / turn limits without Y/N prompts. */
   autoMode?: boolean;
+  /** Receives live journal + projection snapshots for sibling cockpit tabs. */
+  onCockpitSnapshot?: (snapshot: CockpitSnapshot) => void;
 }
 
 const Chat: React.FC<ChatProps> = ({
   client, provider, providerName = 'ollama', messages, onSendMessage, setMessages, models = [], theme, isActive = true,
   columns: propCols, rows: propRows, selectedModel: propModel, isSelectingModel = false, onSelectModel, onOpenModal,
   autoMode = false,
+  onCockpitSnapshot,
 }) => {
   const [input, setInput] = useState(''); const [selectedCmdIndex, setSelectedCmdIndex] = useState(0);
   const [phase, setPhase] = useState<'idle' | 'thinking' | 'responding' | 'executing-tools'>('idle');
@@ -82,7 +120,19 @@ const Chat: React.FC<ChatProps> = ({
   // Step 5 batch 2: the transcript state + callbacks for the 'transcript' viewMode.
   // Lives alongside the existing ChatMessage[] state — both flows can run, only
   // one is visible at a time based on viewMode.
-  const { state: transcriptState, cb: transcriptCb } = useTranscript();
+  const {
+    state: transcriptState,
+    cb: transcriptCb,
+    journal: transcriptJournal,
+    records: transcriptRecords,
+    chainHash: transcriptChainHash,
+    clear: clearTranscript,
+    replay: replayTranscript,
+  } = useTranscript();
+  const transcriptEventsRef = React.useRef(transcriptState.events);
+  transcriptEventsRef.current = transcriptState.events;
+  const [runControl, setRunControl] = useState<RunControlState>(() => createRunControlState(102, 'run_102'));
+  const [savedJournalMeta, setSavedJournalMeta] = useState<{ savedAt: number; events: number; sessionId: string } | null>(null);
   const transcriptAbortRef = React.useRef<AbortController | null>(null);
   // Step 5 batch 3: refs for slash-command-set state that the next
   // runOllamaChat call should pick up. /skills <name> stores the skill body
@@ -570,6 +620,8 @@ const Chat: React.FC<ChatProps> = ({
       const message = err instanceof Error ? err.message : String(err);
       show(`Transcript error: ${message}`, 'error', 3500);
     } finally {
+      const lessons = extractLessonsFromEvents(transcriptEventsRef.current);
+      if (lessons.length > 0) recordLessons(lessons);
       transcriptAbortRef.current = null;
       setPhase('idle');
     }
@@ -841,6 +893,10 @@ const Chat: React.FC<ChatProps> = ({
         onSendMessage(undefined, `⚠️ Error: ${msg}`);
       }
     } finally {
+      if (isMirroringTranscript) {
+        const lessons = extractLessonsFromEvents(transcriptEventsRef.current);
+        if (lessons.length > 0) recordLessons(lessons);
+      }
       setPendingApproval(null);
       resetStream('idle');
     }
@@ -969,12 +1025,131 @@ const Chat: React.FC<ChatProps> = ({
         if (phase !== 'idle') {
           userCancelledRef.current = true;
           chatAbortRef.current?.abort();
+          transcriptAbortRef.current?.abort();
           resetStream('idle');
           show('Cancelled', 'warning', 2000);
         }
       }}
     />
   );
+
+  const cockpitProjection = useMemo(
+    () => computeActivityProjection(transcriptState.events, transcriptRecords),
+    [transcriptState.events, transcriptRecords],
+  );
+
+  const handleCockpitPauseToggle = () => setRunControl((prev) => toggleRunPause(prev));
+
+  const handleCockpitCancel = () => {
+    userCancelledRef.current = true;
+    chatAbortRef.current?.abort();
+    transcriptAbortRef.current?.abort();
+    transcriptCb.finalize('cancelled', 'Cancelled by user');
+    const lessons = extractLessonsFromEvents(transcriptState.events);
+    if (lessons.length > 0) recordLessons(lessons);
+    setRunControl((prev) => transitionRunStatus(prev, 'cancelled'));
+    resetStream('idle');
+    show('Run cancelled — journal preserved', 'warning', 2200);
+  };
+
+  const handleCockpitNewRun = () => {
+    clearTranscript();
+    transcriptLedgerRef.current = null;
+    transcriptSkillRef.current = null;
+    transcriptSystemPromptRef.current = null;
+    resetElicitationSession();
+    setRunControl((prev) => createRunControlState(prev.runNumber + 1, `run_${prev.runNumber + 1}`));
+    show('New run initialized', 'info', 2000);
+  };
+
+  const handleTogglePolicy = (key: keyof ApprovalPolicies) => {
+    setRunControl((prev) => {
+      const next = togglePolicy(prev, key);
+      show(`Policy ${key}: ${next.policies[key] ? 'ON' : 'OFF'}`, 'info', 1800);
+      return next;
+    });
+  };
+
+  const handleExportMd = () => {
+    const file = `transcript-${runControl.runId}.md`;
+    try {
+      const md = exportTranscriptMarkdown(transcriptState.events, {
+        title: `TERMINA · ${runControl.runId}`,
+        runId: runControl.runId,
+        chainHash: transcriptChainHash,
+      });
+      writeFileSync(file, md, 'utf8');
+      show(`Exported ${file}`, 'info', 2500);
+    } catch (err) {
+      show(`Export failed: ${String(err)}`, 'error', 3500);
+    }
+  };
+
+  const handleExportJson = () => {
+    const file = `journal-${runControl.runId}.json`;
+    try {
+      writeFileSync(file, exportJournalJson(transcriptJournal), 'utf8');
+      const saved = saveJournalSession(messages as any, transcriptRecords, {
+        id: sessionIdRef.current,
+        provider: providerName,
+        model: selectedModel,
+        runId: runControl.runId,
+        journalHash: transcriptChainHash,
+      });
+      sessionIdRef.current = saved.id;
+      setSavedJournalMeta({ savedAt: saved.updatedAt, events: transcriptRecords.length, sessionId: saved.id });
+      show(`Exported ${file}`, 'info', 2500);
+    } catch (err) {
+      show(`Export failed: ${String(err)}`, 'error', 3500);
+    }
+  };
+
+  const handleReplaySaved = () => {
+    const id = savedJournalMeta?.sessionId ?? listSessions().find((s) => (s.journalCount ?? 0) > 0)?.id;
+    if (!id) { show('No saved journal session yet', 'warning', 2200); return; }
+    const loaded = loadJournalSession(id);
+    if (!loaded) { show(`Could not load journal: ${id}`, 'error', 2800); return; }
+    replayTranscript(loaded.records);
+    setViewMode('transcript');
+    show(`Replayed ${loaded.records.length} journal events`, 'info', 2500);
+  };
+
+  const cockpitHandlersRef = React.useRef({
+    onPauseToggle: handleCockpitPauseToggle,
+    onCancel: handleCockpitCancel,
+    onNewRun: handleCockpitNewRun,
+    onTogglePolicy: handleTogglePolicy,
+    onReplay: handleReplaySaved,
+    onExportMd: handleExportMd,
+    onExportJson: handleExportJson,
+  });
+  cockpitHandlersRef.current = {
+    onPauseToggle: handleCockpitPauseToggle,
+    onCancel: handleCockpitCancel,
+    onNewRun: handleCockpitNewRun,
+    onTogglePolicy: handleTogglePolicy,
+    onReplay: handleReplaySaved,
+    onExportMd: handleExportMd,
+    onExportJson: handleExportJson,
+  };
+
+  useEffect(() => {
+    onCockpitSnapshot?.({
+      events: transcriptState.events,
+      records: transcriptRecords,
+      projection: cockpitProjection,
+      chainHash: transcriptChainHash,
+      control: runControl,
+      savedMeta: savedJournalMeta ? { savedAt: savedJournalMeta.savedAt, events: savedJournalMeta.events } : null,
+      onPauseToggle: () => cockpitHandlersRef.current.onPauseToggle(),
+      onCancel: () => cockpitHandlersRef.current.onCancel(),
+      onNewRun: () => cockpitHandlersRef.current.onNewRun(),
+      onTogglePolicy: (key) => cockpitHandlersRef.current.onTogglePolicy(key),
+      onReplay: () => cockpitHandlersRef.current.onReplay(),
+      onExportMd: () => cockpitHandlersRef.current.onExportMd(),
+      onExportJson: () => cockpitHandlersRef.current.onExportJson(),
+    });
+  }, [onCockpitSnapshot, transcriptState.events, transcriptRecords, cockpitProjection, transcriptChainHash, runControl, savedJournalMeta]);
 
   return (
     <Box flexDirection="column" width={columns}>
@@ -1010,17 +1185,27 @@ const Chat: React.FC<ChatProps> = ({
         ) : viewMode === 'transcript' ? (
           <TranscriptView
             events={transcriptState.events}
+            records={transcriptRecords}
+            chainHash={transcriptChainHash}
             height={chatHeight}
             isActive={isActive && isChatFocused}
             width={columns}
             phase={phase === 'thinking' ? 'reason' : phase === 'executing-tools' ? 'act' : phase === 'responding' ? 'respond' : 'idle'}
+            paused={runControl.paused}
+            turn={runControl.turn}
+            sessionAllow={runControl.sessionAllow}
+            policies={runControl.policies}
+            savedMeta={savedJournalMeta ? { savedAt: savedJournalMeta.savedAt, events: savedJournalMeta.events } : null}
+            onPauseToggle={handleCockpitPauseToggle}
+            onCancel={handleCockpitCancel}
+            onNewRun={handleCockpitNewRun}
+            onTogglePolicy={handleTogglePolicy}
+            onReplay={handleReplaySaved}
+            onExportMd={handleExportMd}
+            onExportJson={handleExportJson}
             onElicitationRespond={(eventId, choice) => {
-              // The hook handles: (1) patching the event with the choice,
-              // (2) resolving the pending promise so the engine's
-              // `await requestElicitation(...)` in onToolCall unblocks,
-              // (3) caching 'allow_session' so future calls to the
-              // same tool skip the elicitation prompt.
               rawRespondToElicitation(eventId, choice);
+              if (choice === 'allow_session') setRunControl((prev) => ({ ...prev, sessionAllow: true }));
               if (choice === 'deny') {
                 show('Tool call denied', 'warning', 2000);
               } else {

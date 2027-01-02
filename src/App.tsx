@@ -11,12 +11,14 @@ import { Tabs, type Tab } from './components/ui/tabs/index.js';
 import { Dialog } from './components/ui/dialog/index.js';
 import { StatusPill } from './components/primitives/index.js';
 import { CommandPalette, type PaletteItem } from './components/command-palette/index.js';
-import Chat, { type ChatMessage } from './components/Chat.js';
+import Chat, { type ChatMessage, type CockpitSnapshot } from './components/Chat.js';
 import StatusBar from './components/StatusBar.js';
 import GenUIPanel from './components/GenUIPanel.js';
 import { SupervisorPanel } from './components/SupervisorPanel.js';
 import { ExplorerView, type ExplorerFileEntry } from './components/explorer/index.js';
 import { MissionBar } from './components/MissionBar.js';
+import { SessionStrip } from './components/cockpit/index.js';
+import { useCockpitNow, formatTimeHms } from './hooks/useCockpitClock.js';
 import { useOllama } from './hooks/useOllama.js';
 import { appTerminaTheme, appTokens, myTheme } from './theme.js';
 import {
@@ -94,6 +96,8 @@ const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>('chat');
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [mcpStatus, setMcpStatus] = useState(() => getMcpStatus());
+  const [cockpit, setCockpit] = useState<CockpitSnapshot | null>(null);
+  const nowMs = useCockpitNow(true, 1_000);
 
   const { client, provider, providerName, models, defaultModel, error, isLoading } = useOllama();
   const { columns, rows } = useWindowSize();
@@ -174,6 +178,14 @@ const App: React.FC = () => {
       { id: 'action:model', group: 'Actions', label: 'Switch Model', description: `Current: ${selectedModel || 'none'}`, shortcut: 'Ctrl+O', onSelect: () => setActiveModal('model') },
       { id: 'action:skills', group: 'Actions', label: 'Browse Skills', description: `${availableSkills.length} available`, onSelect: () => setActiveModal('skills') },
       { id: 'action:clear', group: 'Actions', label: 'Clear Chat History', onSelect: () => setActiveModal('clear') },
+      ...(cockpit ? [
+        { id: 'cockpit:pause', group: 'Actions' as const, label: cockpit.control.paused ? 'Resume Run' : 'Pause Run', shortcut: 'P', onSelect: cockpit.onPauseToggle },
+        { id: 'cockpit:cancel', group: 'Actions' as const, label: 'Cancel Run (journal preserved)', onSelect: cockpit.onCancel },
+        { id: 'cockpit:newrun', group: 'Actions' as const, label: 'New Run', onSelect: cockpit.onNewRun },
+        { id: 'cockpit:replay', group: 'Actions' as const, label: 'Replay Saved Journal Session', onSelect: cockpit.onReplay },
+        { id: 'cockpit:export-md', group: 'Actions' as const, label: 'Export Transcript (.md)', onSelect: cockpit.onExportMd },
+        { id: 'cockpit:export-json', group: 'Actions' as const, label: 'Export Execution Journal (.json)', onSelect: cockpit.onExportJson },
+      ] : []),
     ];
     const modelItems: PaletteItem[] = models.slice(0, 12).map((m) => ({
       id: `model:${m}`,
@@ -183,7 +195,7 @@ const App: React.FC = () => {
       onSelect: () => selectModel(m),
     }));
     return [...viewItems, ...actionItems, ...modelItems];
-  }, [availableSkills.length, models, providerName, selectedModel]);
+  }, [availableSkills.length, cockpit, models, providerName, selectedModel]);
 
   const handleSendMessage = (
     userMessage?: string,
@@ -267,6 +279,9 @@ const App: React.FC = () => {
             {`${providerName !== 'ollama' ? `${providerName}/` : ''}${selectedModel || 'none'}`}
           </Text>
         </Box>
+        {columns >= 120 ? (
+          <Text color={appTokens.colors.textMuted}>{formatTimeHms(nowMs)}</Text>
+        ) : null}
         {columns >= 90 ? (
           <Box onClick={() => setActiveModal((p) => (p === 'palette' ? null : 'palette'))}>
             <Text color={appTokens.colors.textMuted}>[Ctrl+K]</Text>
@@ -299,6 +314,20 @@ const App: React.FC = () => {
     <ThemeProvider theme={appTerminaTheme}>
       <Box flexDirection="column" width={columns}>
         {renderHeader()}
+        {cockpit ? (
+          <SessionStrip
+            sessionName={gitBranch || 'local'}
+            runNumber={cockpit.control.runNumber}
+            providerName={providerName}
+            modelName={selectedModel}
+            planDone={cockpit.projection.plan.filter((t) => t.status === 'completed').length}
+            planTotal={cockpit.projection.plan.length}
+            queueLength={cockpit.control.queue.length}
+            status={cockpit.control.status}
+            elapsedMs={cockpit.projection.metrics.elapsedMs}
+            width={columns}
+          />
+        ) : null}
         <Divider style="double" />
 
         {error ? (
@@ -419,16 +448,59 @@ const App: React.FC = () => {
                 isSelectingModel={Boolean(activeModal)}
                 onOpenModal={(m) => setActiveModal(m)}
                 autoMode={autoMode}
+                onCockpitSnapshot={setCockpit}
               />
             </Box>
             <Box display={activeTab === 'system' ? 'flex' : 'none'} width={columns} flexDirection="column">
-              <StatusBar client={client} provider={provider} providerName={providerName} tokenCount={tokenCount} theme={myTheme} width={columns} isActive={activeTab === 'system'} />
+              <StatusBar
+                client={client}
+                provider={provider}
+                providerName={providerName}
+                tokenCount={tokenCount}
+                theme={myTheme}
+                width={columns}
+                isActive={activeTab === 'system'}
+                projection={cockpit?.projection}
+                events={cockpit?.events}
+                chainHash={cockpit?.chainHash}
+                journalSeq={cockpit?.records.length ?? 0}
+              />
             </Box>
             <Box display={activeTab === 'genui' ? 'flex' : 'none'} width={columns} flexDirection="column">
-              <GenUIPanel width={columns} height={Math.max(6, rows - 4)} theme={myTheme} isActive={activeTab === 'genui'} />
+              <GenUIPanel
+                width={columns}
+                height={Math.max(6, rows - 4)}
+                theme={myTheme}
+                isActive={activeTab === 'genui'}
+                projection={cockpit?.projection}
+                records={cockpit?.records}
+              />
             </Box>
             <Box display={activeTab === 'supervisor' ? 'flex' : 'none'} width={columns} flexDirection="column">
-              <SupervisorPanel width={columns} height={Math.max(6, rows - 4)} theme={myTheme} isActive={activeTab === 'supervisor'} pollMs={5_000} />
+              <SupervisorPanel
+                width={columns}
+                height={Math.max(6, rows - 4)}
+                theme={myTheme}
+                isActive={activeTab === 'supervisor'}
+                pollMs={5_000}
+                cockpit={cockpit ? {
+                  projection: cockpit.projection,
+                  policies: cockpit.control.policies,
+                  paused: cockpit.control.paused,
+                  turn: cockpit.control.turn,
+                  sessionAllow: cockpit.control.sessionAllow,
+                  journalSeq: cockpit.records.length,
+                  chainHash: cockpit.chainHash,
+                  savedMeta: cockpit.savedMeta,
+                  onPauseToggle: cockpit.onPauseToggle,
+                  onCancel: cockpit.onCancel,
+                  onNewRun: cockpit.onNewRun,
+                  onTogglePolicy: cockpit.onTogglePolicy,
+                  onReplay: cockpit.onReplay,
+                  onExportMd: cockpit.onExportMd,
+                  onExportJson: cockpit.onExportJson,
+                } : undefined}
+              />
             </Box>
             <Box display={activeTab === 'explorer' ? 'flex' : 'none'} width={columns} flexDirection="column">
               <ExplorerView

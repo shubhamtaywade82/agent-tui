@@ -12,6 +12,26 @@ import { cancelWorker, listActiveWorkers } from '../toolbox/subagents.js';
 import { appTokens } from '../theme.js';
 import { Card, StatusPill, type PillTone } from './primitives/index.js';
 import { AgentGraphView, MissionsView, type MissionTaskItem } from './operations/index.js';
+import type { ActivityProjection, ApprovalPolicies } from '../transcript/index.js';
+import { CockpitSupervisorView } from './cockpit/CockpitViews.js';
+
+export interface SupervisorCockpitBridge {
+  readonly projection: ActivityProjection;
+  readonly policies: ApprovalPolicies;
+  readonly paused: boolean;
+  readonly turn: number;
+  readonly sessionAllow: boolean;
+  readonly journalSeq: number;
+  readonly chainHash: string;
+  readonly savedMeta?: { savedAt: number; events: number } | null;
+  readonly onPauseToggle?: () => void;
+  readonly onCancel?: () => void;
+  readonly onNewRun?: () => void;
+  readonly onTogglePolicy?: (key: keyof ApprovalPolicies) => void;
+  readonly onReplay?: () => void;
+  readonly onExportMd?: () => void;
+  readonly onExportJson?: () => void;
+}
 
 interface SupervisorPanelProps {
   width: number;
@@ -20,14 +40,16 @@ interface SupervisorPanelProps {
   isActive?: boolean;
   pollMs?: number;
   source?: RuntimeTelemetrySource;
+  cockpit?: SupervisorCockpitBridge;
 }
 
-type SubView = 'overview' | 'missions' | 'graph';
+type SubView = 'overview' | 'missions' | 'graph' | 'control';
 
 const SUB_VIEWS: ReadonlyArray<{ key: SubView; label: string }> = [
   { key: 'overview', label: 'Overview' },
   { key: 'missions', label: 'Missions' },
   { key: 'graph', label: 'Graph' },
+  { key: 'control', label: 'Control' },
 ];
 
 function statusTone(status: string): PillTone {
@@ -72,6 +94,7 @@ export const SupervisorPanel: React.FC<SupervisorPanelProps> = ({
   isActive = true,
   pollMs = 5_000,
   source: injectedSource,
+  cockpit,
 }) => {
   const source = useMemo(() => injectedSource ?? createSupervisorTelemetrySource(), [injectedSource]);
   const [subView, setSubView] = useState<SubView>('overview');
@@ -114,6 +137,7 @@ export const SupervisorPanel: React.FC<SupervisorPanelProps> = ({
       if (input === '1') setSubView('overview');
       else if (input === '2') setSubView('missions');
       else if (input === '3') setSubView('graph');
+      else if (input === '4') setSubView('control');
     },
     { isActive },
   );
@@ -178,6 +202,37 @@ export const SupervisorPanel: React.FC<SupervisorPanelProps> = ({
           }}
           tokens={appTokens}
         />
+      </Box>
+    );
+  }
+
+  if (subView === 'control') {
+    return (
+      <Box width={width} height={inner} flexDirection="column" paddingX={1} gap={1}>
+        {renderHeader()}
+        {cockpit ? (
+          <CockpitSupervisorView
+            projection={cockpit.projection}
+            policies={cockpit.policies}
+            paused={cockpit.paused}
+            turn={cockpit.turn}
+            sessionAllow={cockpit.sessionAllow}
+            journalSeq={cockpit.journalSeq}
+            chainHash={cockpit.chainHash}
+            savedMeta={cockpit.savedMeta}
+            onPauseToggle={cockpit.onPauseToggle}
+            onCancel={cockpit.onCancel}
+            onNewRun={cockpit.onNewRun}
+            onTogglePolicy={cockpit.onTogglePolicy}
+            onReplay={cockpit.onReplay}
+            onExportMd={cockpit.onExportMd}
+            onExportJson={cockpit.onExportJson}
+          />
+        ) : (
+          <Card title="Run Control & Journal" width={contentWidth} tokens={appTokens}>
+            <Text color={appTokens.colors.textMuted}>Start a transcript session to inspect policies, roster, and journal replay.</Text>
+          </Card>
+        )}
       </Box>
     );
   }
