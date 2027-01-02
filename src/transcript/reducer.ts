@@ -1,22 +1,9 @@
 /**
  * src/transcript/reducer.ts
  *
- * Pure reducer for the transcript state. No React, no rendering, no I/O —
- * trivially unit-testable. The hot path is `append` (per-token patches at
- * ~50/sec; proven smooth in scratch/transcript-poc.tsx).
- *
- * Design notes:
- * - The reducer NEVER synthesizes event ids — the engine mints ids via
- *   `mintId(state)` and constructs full TranscriptEvent objects before
- *   dispatching `add`. This keeps the reducer dumb and the engine smart.
- * - `patch` is intentionally permissive: it merges the patch onto the
- *   existing event, but it FORBIDS mutating `kind` or `id` (would break
- *   the discriminated union and the React `key` prop). Violations throw.
- * - `finish` flips `streaming: false` and stamps `durationMs` if provided.
- *   It's idempotent — calling it on a non-streaming event is a no-op.
- * - `truncate` keeps events from `keepFromIndex` onward. Used by the
- *   context-compaction layer (NOT the engine itself) to drop stale events
- *   when the transcript grows past the context window.
+ * Pure reducer for transcript state. No React, no rendering, no I/O.
+ * `append` is the per-token hot path — returns the same state reference
+ * on no-op so React skips unrelated re-renders.
  */
 import {
   initialTranscriptState,
@@ -29,7 +16,7 @@ const PROTECTED_KEYS = new Set(['kind', 'id']);
 
 function appendText(ev: TranscriptEvent, delta: string): TranscriptEvent {
   if (ev.kind === 'thinking' || ev.kind === 'assistant') {
-    return { ...ev, text: ev.text + delta } as TranscriptEvent;
+    return { ...ev, text: ev.text + delta };
   }
   return ev;
 }
@@ -37,9 +24,32 @@ function appendText(ev: TranscriptEvent, delta: string): TranscriptEvent {
 function finishStreaming(ev: TranscriptEvent, durationMs?: number): TranscriptEvent {
   if (ev.kind === 'thinking' || ev.kind === 'assistant') {
     if (!ev.streaming && durationMs === undefined) return ev;
-    const patch: Partial<TranscriptEvent> = { streaming: false };
-    if (durationMs !== undefined) (patch as { durationMs?: number }).durationMs = durationMs;
-    return { ...ev, ...patch } as TranscriptEvent;
+    const next = { ...ev, streaming: false };
+    if (durationMs !== undefined) return { ...next, durationMs };
+    return next;
+  }
+  return ev;
+}
+
+function finalizeEvent(ev: TranscriptEvent, cancelled: boolean): TranscriptEvent {
+  if (ev.kind === 'thinking' && ev.streaming) {
+    return { ...ev, streaming: false };
+  }
+  if (ev.kind === 'assistant' && ev.streaming) {
+    const text = cancelled ? `${ev.text}…(interrupted)` : ev.text;
+    return { ...ev, text, streaming: false };
+  }
+  if (ev.kind === 'tool' && (ev.status === 'running' || ev.status === 'pending')) {
+    return { ...ev, status: 'interrupted' };
+  }
+  if (ev.kind === 'subagent' && ev.status === 'running') {
+    const workers = ev.workers.map((w) =>
+      w.status === 'running' ? { ...w, status: 'interrupted' as const } : w,
+    );
+    return { ...ev, status: 'interrupted', workers };
+  }
+  if (ev.kind === 'elicitation' && !ev.choice) {
+    return { ...ev, choice: cancelled ? 'cancelled' : 'timed_out', resolvedAt: ev.resolvedAt ?? ev.timestamp };
   }
   return ev;
 }
@@ -59,21 +69,16 @@ export function transcriptReducer(
 ): TranscriptState {
   switch (action.type) {
     case 'add': {
-      // The engine is responsible for setting ev.id === state.nextId before dispatch.
-      // We don't second-guess it; we just advance the counter past whatever it sent.
       const nextId = Math.max(state.nextId, action.ev.id + 1);
       return { ...state, events: [...state.events, action.ev], nextId };
     }
 
     case 'append': {
-      // Hot path — runs per token. Avoid building intermediate arrays.
-      // Early-return the same state reference when nothing changed, so
-      // React's `useReducer` skips the re-render entirely.
       let changed = false;
       const events = state.events.map((ev) => {
         if (ev.id !== action.id) return ev;
         const next = appendText(ev, action.delta);
-        if (next === ev) return ev; // non-streaming kind — no-op
+        if (next === ev) return ev;
         changed = true;
         return next;
       });
@@ -84,9 +89,8 @@ export function transcriptReducer(
       let changed = false;
       const events = state.events.map((ev) => {
         if (ev.id !== action.id) return ev;
-        const next = applyPatch(ev, action.patch);
         changed = true;
-        return next;
+        return applyPatch(ev, action.patch);
       });
       return changed ? { ...state, events } : state;
     }
@@ -96,7 +100,19 @@ export function transcriptReducer(
       const events = state.events.map((ev) => {
         if (ev.id !== action.id) return ev;
         const next = finishStreaming(ev, action.durationMs);
-        if (next === ev) return ev; // already finished, or non-streaming kind
+        if (next === ev) return ev;
+        changed = true;
+        return next;
+      });
+      return changed ? { ...state, events } : state;
+    }
+
+    case 'finalize': {
+      const cancelled = action.status !== 'success';
+      let changed = false;
+      const events = state.events.map((ev) => {
+        const next = finalizeEvent(ev, cancelled);
+        if (next === ev) return ev;
         changed = true;
         return next;
       });
@@ -114,8 +130,6 @@ export function transcriptReducer(
     }
 
     default: {
-      // Exhaustiveness check — if a new action type is added to the union
-      // without a case here, TypeScript flags this line at compile time.
       const _exhaustive: never = action;
       void _exhaustive;
       return state;

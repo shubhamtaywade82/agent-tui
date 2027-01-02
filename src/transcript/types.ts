@@ -1,19 +1,14 @@
 /**
  * src/transcript/types.ts
  *
- * The full transcript event model for agent-tui. This is the artifact that
- * survives step 1's throwaway PoC — the discriminated-union event types and
- * the action types that the reducer consumes.
+ * Normalized transcript event model for agent-tui.
  *
- * DESIGN RULE (enforced by `callbacks.ts`): the agent engine NEVER touches
- * UI state directly. It calls `cb.add(...)`, `cb.append(...)`, `cb.patch(...)`,
- * `cb.finish(...)` on a callbacks object. That contract is what lets us
- * later swap renderers (TUI today, the HTTP SSE server tomorrow) without
- * touching engine code — every renderer consumes the same action stream.
- *
- * Every future feature (metrics dashboard, elicitation dialog, DiffView,
- * MCP events, context compaction) is just a new event kind plus a renderer.
- * Add it here first, then add a renderer in the UI layer.
+ * DESIGN RULE (enforced by `callbacks.ts` and `journal.ts`): the agent engine
+ * NEVER touches UI state directly. It emits events through `TranscriptCallbacks`.
+ * Optional correlation fields (`seq`, `eventId`, `runId`, `turnId`,
+ * `activityId`, `agentId`) allow the append-only journal and all 6 cockpit
+ * views (Chat, Activity Timeline, Trace, GenUI, Observatory, Supervisor) to
+ * project from a single deterministic stream.
  */
 
 /* ------------------------------------------------------------------ *
@@ -23,175 +18,307 @@
 /** Task lifecycle status — mirrors `TaskStatus` from src/tasks.ts. */
 export type PlanStatus = 'pending' | 'in_progress' | 'completed' | 'blocked' | 'cancelled';
 
-/** Tool execution status (mirrors what `executeToolCalls` produces). */
-export type ToolStatus = 'pending' | 'running' | 'success' | 'error' | 'blocked';
+/** Tool execution status. `fail_expected` marks reproduced failures (amber). */
+export type ToolStatus =
+  | 'pending'
+  | 'running'
+  | 'success'
+  | 'fail_expected'
+  | 'error'
+  | 'blocked'
+  | 'interrupted';
+
+/** Tool execution category — specializes card rendering without extra kinds. */
+export type ToolCategory = 'fs' | 'search' | 'shell' | 'verification' | 'mcp';
 
 /** MCP server connection status. */
 export type McpStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
 
-/** User response to an elicitation prompt. */
-export type ElicitationChoice = 'allow_once' | 'allow_session' | 'deny';
+/** User/system resolution for an elicitation prompt. */
+export type ElicitationChoice =
+  | 'allow_once'
+  | 'allow_session'
+  | 'deny'
+  | 'timed_out'
+  | 'cancelled';
 
 /** Token usage scopes (matches ollama-sdk's `UsageScope`). */
 export type UsageScope = 'input' | 'output' | 'thinking' | 'total';
 
-/** File operation kind — drives DiffView rendering in step 4. */
+/** File operation kind — drives DiffView rendering. */
 export type FileOpKind = 'read' | 'write' | 'edit' | 'delete' | 'rename';
+
+/** File change lifecycle status. */
+export type FileOpStatus = 'proposed' | 'applied';
+
+/** Metric honesty provenance: provider-measured vs locally estimated. */
+export type MetricProvenance = 'measured' | 'estimated';
+
+/** Run-level control-plane lifecycle status. */
+export type RunStatus =
+  | 'booting'
+  | 'running'
+  | 'paused'
+  | 'awaiting'
+  | 'stalled'
+  | 'success'
+  | 'cancelled';
+
+/** Worker lifecycle status for subagent cards. */
+export type SubagentWorkerStatus = 'running' | 'completed' | 'failed' | 'interrupted';
+
+/** Structured test/verification summary attached to verification tool events. */
+export interface VerificationTests {
+  readonly pass: number;
+  readonly fail: number;
+}
+
+/** Nested call summary folded into a parent subagent card's worker row. */
+export interface WorkerCallEntry {
+  readonly name: string;
+  readonly status: ToolStatus;
+  readonly result?: string;
+  readonly durationMs?: number;
+}
+
+/** Individual worker row inside a grouped `subagent` activity. */
+export interface SubagentWorker {
+  readonly id: string;
+  readonly name: string;
+  readonly role: string;
+  readonly status: SubagentWorkerStatus;
+  readonly progress?: string;
+  readonly finding?: string;
+  readonly calls?: readonly WorkerCallEntry[];
+}
+
+/** Optional envelope & correlation metadata attached to every event. */
+export interface EventEnvelope {
+  /** Monotonic journal sequence number (assigned by journal sink). */
+  readonly seq?: number;
+  /** Stable event identifier (assigned by journal sink). */
+  readonly eventId?: string;
+  /** Owning session identifier. */
+  readonly sessionId?: string;
+  /** Owning run identifier. */
+  readonly runId?: string;
+  /** Owning turn identifier (e.g. `turn_1`). */
+  readonly turnId?: string;
+  /** Correlation key grouping lifecycle transitions into one activity card. */
+  readonly activityId?: string;
+  /** Owning agent (`main` or worker id). */
+  readonly agentId?: string;
+  /** Whether metrics carried by this event are measured or estimated. */
+  readonly provenance?: MetricProvenance;
+}
 
 /* ------------------------------------------------------------------ *
  * Event kinds
- *
- * Every event has a stable `id` (engine-generated, monotonically increasing
- * within a session) and a `kind` for the discriminated union. Events that
- * stream (`thinking`, `assistant`) carry a `streaming` flag that `finish`
- * flips to false. All other events are atomic.
  * ------------------------------------------------------------------ */
 
-export interface UserEvent {
+export interface UserEvent extends EventEnvelope {
   readonly kind: 'user';
   readonly id: number;
   readonly text: string;
   readonly timestamp: number;
+  /** True when submitted while the runtime was busy and placed in the turn queue. */
+  readonly queued?: boolean;
 }
 
-export interface ThinkingEvent {
+export interface ThinkingEvent extends EventEnvelope {
   readonly kind: 'thinking';
   readonly id: number;
-  /** Accumulated reasoning tokens. The `append` action patches this in place. */
   readonly text: string;
-  /** True while the model is still producing thinking tokens. */
   readonly streaming: boolean;
   readonly timestamp: number;
-  /** Set when `finish` runs — wall-clock duration of the thinking phase. */
   readonly durationMs?: number;
 }
 
-export interface AssistantEvent {
+export interface AssistantEvent extends EventEnvelope {
   readonly kind: 'assistant';
   readonly id: number;
-  /** Accumulated answer tokens. The `append` action patches this in place. */
   readonly text: string;
   readonly streaming: boolean;
   readonly timestamp: number;
-  /** Tool calls attached to this assistant turn (added when the model emits them). */
   readonly toolCallIds?: readonly number[];
-  /** Set when `finish` runs — wall-clock duration of the answer phase. */
   readonly durationMs?: number;
 }
 
-export interface PlanEvent {
+export interface PlanEvent extends EventEnvelope {
   readonly kind: 'plan';
   readonly id: number;
   readonly taskId: string;
   readonly title: string;
   readonly objective: string;
   readonly status: PlanStatus;
-  /** Attempts so far (matches Task.attempts). */
   readonly attempts: number;
-  /** Max attempts before blocking (matches Task.maxAttempts). */
   readonly maxAttempts: number;
   readonly timestamp: number;
-  /** Patched when the task fails — short reason. */
   readonly failureReason?: string;
-  /** Patched when the task completes — short note. */
   readonly note?: string;
 }
 
-export interface ToolEvent {
+export interface ToolEvent extends EventEnvelope {
   readonly kind: 'tool';
   readonly id: number;
-  /** SDK-synthesized tool call id (see ollama-sdk ToolCall.id). */
   readonly toolCallId?: string;
   readonly name: string;
-  /** Args as the model emitted them (JSON object). */
   readonly arguments: Record<string, unknown>;
   readonly status: ToolStatus;
   readonly timestamp: number;
-  /** Patched when execution finishes — stringified result (possibly truncated). */
+  readonly category?: ToolCategory;
+  readonly command?: string;
+  readonly meta?: string;
+  readonly startedAt?: number;
   readonly result?: string;
-  /** Patched when execution errors — short reason. */
+  readonly output?: string;
   readonly error?: string;
-  /** Wall-clock duration of the call, patched on completion. */
   readonly durationMs?: number;
+  readonly exitCode?: number;
+  readonly tests?: VerificationTests;
+  readonly expectedFail?: boolean;
+  /** True when folded inside a parent subagent card rather than shown top-level. */
+  readonly nested?: boolean;
+  readonly parentActivityId?: string;
 }
 
-export interface FileOpEvent {
+export interface FileOpEvent extends EventEnvelope {
   readonly kind: 'file_op';
   readonly id: number;
   readonly op: FileOpKind;
   readonly path: string;
-  /** For `rename`, the destination path. */
   readonly toPath?: string;
   readonly timestamp: number;
-  /** For `read`/`write`/`edit` — the content (possibly truncated). */
+  readonly status?: FileOpStatus;
   readonly content?: string;
-  /** For `edit` — the original content (DiffView `before`). */
   readonly before?: string;
-  /** For `edit` — the new content (DiffView `after`). */
   readonly after?: string;
-  /** Byte count of the affected file, for the metrics dashboard. */
+  readonly diff?: string;
+  readonly summary?: readonly string[];
   readonly bytes?: number;
 }
 
-export interface McpEvent {
+export interface McpEvent extends EventEnvelope {
   readonly kind: 'mcp';
   readonly id: number;
   readonly server: string;
   readonly status: McpStatus;
   readonly timestamp: number;
-  /** For `error` status — short reason. */
   readonly error?: string;
-  /** For tool-invoked events — the tool name + args. */
   readonly toolName?: string;
   readonly toolArgs?: Record<string, unknown>;
 }
 
-export interface ErrorEvent {
+export interface ErrorEvent extends EventEnvelope {
   readonly kind: 'error';
   readonly id: number;
-  /** Short category (e.g. 'ollama_unreachable', 'tool_loop', 'rate_limit'). */
   readonly category: string;
+  readonly title?: string;
   readonly message: string;
+  readonly recovery?: string;
   readonly timestamp: number;
-  /** Stack trace or longer context if available. */
   readonly detail?: string;
 }
 
-export interface ElicitationEvent {
+export interface ElicitationEvent extends EventEnvelope {
   readonly kind: 'elicitation';
   readonly id: number;
-  /** Tool name that triggered the prompt (e.g. 'write_file'). */
   readonly toolName: string;
-  /** Args the model requested — shown to the user for confirmation. */
   readonly arguments: Record<string, unknown>;
-  /** Short prompt text shown above the choices. */
   readonly prompt: string;
+  readonly action?: string;
+  readonly detail?: string;
   readonly timestamp: number;
-  /** Patched when the user responds. */
+  /** Epoch ms deadline for timeout recovery. */
+  readonly expiresAt?: number;
+  readonly autoApproved?: boolean;
   readonly choice?: ElicitationChoice;
-  /** Patched when the user responds — wall-clock duration of the prompt. */
   readonly resolvedAt?: number;
 }
 
-export interface UsageEvent {
+export interface UsageEvent extends EventEnvelope {
   readonly kind: 'usage';
   readonly id: number;
-  /** Scope of the tokens (input / output / thinking / total). */
   readonly scope: UsageScope;
-  /** Token count for this scope. */
   readonly tokens: number;
-  /** Model context window — used by the metrics dashboard to show remaining. */
   readonly contextWindow: number;
   readonly timestamp: number;
 }
 
-export interface SystemEvent {
+export interface SystemEvent extends EventEnvelope {
   readonly kind: 'system';
   readonly id: number;
-  /** Short category (e.g. 'compacted', 'skill_loaded', 'model_switch', 'context_reset'). */
   readonly category: string;
-  /** The system message text shown to the user. */
   readonly message: string;
+  readonly timestamp: number;
+}
+
+export interface RunEvent extends EventEnvelope {
+  readonly kind: 'run';
+  readonly id: number;
+  readonly phase: 'started' | 'completed' | 'cancelled';
+  readonly status: RunStatus;
+  readonly timestamp: number;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly durationMs?: number;
+  readonly reason?: string;
+}
+
+export interface TurnEvent extends EventEnvelope {
+  readonly kind: 'turn';
+  readonly id: number;
+  readonly phase: 'started' | 'completed';
+  readonly turn: number;
+  readonly timestamp: number;
+  readonly durationMs?: number;
+}
+
+export interface PhaseEvent extends EventEnvelope {
+  readonly kind: 'phase';
+  readonly id: number;
+  readonly n: number;
+  readonly title: string;
+  readonly timestamp: number;
+}
+
+export interface SkillEvent extends EventEnvelope {
+  readonly kind: 'skill';
+  readonly id: number;
+  readonly names: readonly string[];
+  readonly timestamp: number;
+}
+
+export interface NoteEvent extends EventEnvelope {
+  readonly kind: 'note';
+  readonly id: number;
+  readonly text: string;
+  readonly tone?: 'progress' | 'cause' | 'info';
+  readonly timestamp: number;
+}
+
+export interface SubagentEvent extends EventEnvelope {
+  readonly kind: 'subagent';
+  readonly id: number;
+  readonly status: SubagentWorkerStatus;
+  readonly workers: readonly SubagentWorker[];
+  readonly timestamp: number;
+  readonly durationMs?: number;
+}
+
+export interface ModelRouteEvent extends EventEnvelope {
+  readonly kind: 'model_route';
+  readonly id: number;
+  readonly model: string;
+  readonly reason: string;
+  readonly timestamp: number;
+}
+
+export interface ContextUpdateEvent extends EventEnvelope {
+  readonly kind: 'context_update';
+  readonly id: number;
+  /** Estimated context window occupancy percentage (0–100). */
+  readonly pct: number;
   readonly timestamp: number;
 }
 
@@ -210,7 +337,15 @@ export type TranscriptEvent =
   | ErrorEvent
   | ElicitationEvent
   | UsageEvent
-  | SystemEvent;
+  | SystemEvent
+  | RunEvent
+  | TurnEvent
+  | PhaseEvent
+  | SkillEvent
+  | NoteEvent
+  | SubagentEvent
+  | ModelRouteEvent
+  | ContextUpdateEvent;
 
 /** Event kinds that accept `append` (streaming text). */
 export type StreamingKind = 'thinking' | 'assistant';
@@ -220,11 +355,6 @@ export type TranscriptKind = TranscriptEvent['kind'];
 
 /* ------------------------------------------------------------------ *
  * Action types
- *
- * `append` is the hot path — it runs per token (up to ~50/sec in practice,
- * proven in scratch/transcript-poc.tsx). Keep it allocation-cheap: it
- * `map`s the events array, finds the matching id, and replaces the `text`
- * field. No deep clone.
  * ------------------------------------------------------------------ */
 
 export interface AddAction {
@@ -241,23 +371,23 @@ export interface AppendAction {
 export interface PatchAction {
   readonly type: 'patch';
   readonly id: number;
-  /**
-   * Partial patch merged onto the existing event. The reducer validates
-   * that the patch's keys are legal for the event's kind — see reducer.
-   */
   readonly patch: Readonly<Record<string, unknown>>;
 }
 
 export interface FinishAction {
   readonly type: 'finish';
   readonly id: number;
-  /** Optional duration to stamp onto the event (e.g. thinking/answer phase). */
   readonly durationMs?: number;
+}
+
+export interface FinalizeAction {
+  readonly type: 'finalize';
+  readonly status?: 'success' | 'cancelled';
+  readonly reason?: string;
 }
 
 export interface TruncateAction {
   readonly type: 'truncate';
-  /** Drop events at index < N. Used by context compaction. */
   readonly keepFromIndex: number;
 }
 
@@ -270,6 +400,7 @@ export type TranscriptAction =
   | AppendAction
   | PatchAction
   | FinishAction
+  | FinalizeAction
   | TruncateAction
   | ClearAction;
 
@@ -279,7 +410,6 @@ export type TranscriptAction =
 
 export interface TranscriptState {
   readonly events: readonly TranscriptEvent[];
-  /** Monotonic counter — engine reads this to mint new event ids. */
   readonly nextId: number;
 }
 

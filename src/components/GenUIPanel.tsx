@@ -18,6 +18,8 @@ import {
   validateGenUIAction,
   type GenUIArtifact,
 } from './genui/artifacts.js';
+import type { ActivityProjection, JournalRecord } from '../transcript/index.js';
+import { CockpitGenUIView } from './cockpit/CockpitViews.js';
 
 interface ActionLogEntry {
   readonly ts: string;
@@ -32,6 +34,9 @@ export interface GenUIPanelProps {
   theme?: any;
   isActive?: boolean;
   sessionArtifacts?: readonly GenUIArtifact[];
+  projection?: ActivityProjection;
+  records?: readonly JournalRecord[];
+  onSelectActivity?: (activityId: string) => void;
 }
 
 export const GenUIPanel: React.FC<GenUIPanelProps> = ({
@@ -39,6 +44,9 @@ export const GenUIPanel: React.FC<GenUIPanelProps> = ({
   height,
   isActive = true,
   sessionArtifacts = [],
+  projection,
+  records = [],
+  onSelectActivity,
 }) => {
   const artifacts = useMemo(
     () => [...sessionArtifacts, ...STARTER_ARTIFACTS],
@@ -46,6 +54,7 @@ export const GenUIPanel: React.FC<GenUIPanelProps> = ({
   );
   const [activeIdx, setActiveIdx] = useState(0);
   const [showCode, setShowCode] = useState(false);
+  const [showCockpit, setShowCockpit] = useState(false);
   const [actionLog, setActionLog] = useState<ActionLogEntry[]>([]);
 
   const current = artifacts[Math.min(activeIdx, Math.max(0, artifacts.length - 1))] ?? STARTER_ARTIFACTS[0]!;
@@ -75,7 +84,8 @@ export const GenUIPanel: React.FC<GenUIPanelProps> = ({
     (input, key) => {
       if (!isActive || artifacts.length === 0) return;
       const digit = Number(input) - 1;
-      if (digit >= 0 && digit < artifacts.length) setActiveIdx(digit);
+      if (input === '0' && projection) setShowCockpit((p) => !p);
+      else if (digit >= 0 && digit < artifacts.length) { setShowCockpit(false); setActiveIdx(digit); }
       else if (key.rightArrow || input === 'n' || key.tab) setActiveIdx((p) => (p + 1) % artifacts.length);
       else if (key.leftArrow || input === 'p') setActiveIdx((p) => (p <= 0 ? artifacts.length - 1 : p - 1));
       else if (input === 'v' || input === 'c') setShowCode((p) => !p);
@@ -89,21 +99,35 @@ export const GenUIPanel: React.FC<GenUIPanelProps> = ({
       <Box flexDirection="row" justifyContent="space-between" borderStyle="single" borderColor={appTokens.colors.borderSubtle} paddingX={1}>
         <Box flexDirection="row" gap={2}>
           <Text bold color={appTokens.colors.primary}>GENUI WORKSPACE</Text>
+          {projection ? (
+            <Box onClick={() => setShowCockpit((p) => !p)}>
+              <Text bold={showCockpit} color={showCockpit ? appTokens.colors.warning : appTokens.colors.textMuted}>
+                [0] Live
+              </Text>
+            </Box>
+          ) : null}
           {artifacts.slice(0, 6).map((s, i) => (
-            <Box key={s.id} onClick={() => setActiveIdx(i)}>
-              <Text bold={i === activeIdx} color={i === activeIdx ? appTokens.colors.secondary : appTokens.colors.textMuted}>
+            <Box key={s.id} onClick={() => { setShowCockpit(false); setActiveIdx(i); }}>
+              <Text bold={!showCockpit && i === activeIdx} color={!showCockpit && i === activeIdx ? appTokens.colors.secondary : appTokens.colors.textMuted}>
                 {`[${i + 1}] ${s.title}${s.source === 'session' ? ' *' : ''}`}
               </Text>
             </Box>
           ))}
         </Box>
         <Box onClick={() => setShowCode((p) => !p)}>
-          <Text color={appTokens.colors.textMuted}>[Tab/1-6 Switch • V Source]</Text>
+          <Text color={appTokens.colors.textMuted}>[Tab/0-6 Switch • V Source]</Text>
         </Box>
       </Box>
 
       <Box flexDirection="column" flexGrow={1}>
-        {showCode ? (
+        {showCockpit && projection ? (
+          <CockpitGenUIView
+            projection={projection}
+            records={records}
+            width={innerWidth}
+            onSelectActivity={onSelectActivity}
+          />
+        ) : showCode ? (
           <Card title={`openui-lang Source (${current.title})`} meta={current.source ?? 'starter'} width={innerWidth} tokens={appTokens}>
             <CodeBlock code={current.code} language="openui-lang" showLineNumbers highlightLines={errorLines} />
           </Card>

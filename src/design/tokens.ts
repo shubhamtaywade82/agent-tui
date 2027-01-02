@@ -1,5 +1,7 @@
 import { detectTerminalCapabilities, type ColorLevel } from '@nemesis-oss/termina-core';
 
+export type ThemePalette = 'slate' | 'phosphor';
+
 export interface StatusGlyphs {
   readonly success: string;
   readonly warning: string;
@@ -26,6 +28,19 @@ export interface ColorTokens {
   readonly textInverse: string | undefined;
 }
 
+export interface CockpitAccentTokens {
+  readonly green: string;
+  readonly greenDim: string;
+  readonly amber: string;
+  readonly cyan: string;
+  readonly magenta: string;
+  readonly violet: string;
+  readonly blue: string;
+  readonly red: string;
+  readonly muted: string;
+  readonly dim: string;
+}
+
 export interface DesignTokens {
   readonly colorLevel: ColorLevel;
   readonly colors: ColorTokens;
@@ -50,6 +65,8 @@ export const ASCII_GLYPHS: StatusGlyphs = {
   unavailable: '?',
 };
 
+export const SPINNER_FRAMES: readonly string[] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
 const TRUECOLOR_COLORS: ColorTokens = {
   bgCanvas: '#10141D',
   bgSurface: '#1B2331',
@@ -65,6 +82,49 @@ const TRUECOLOR_COLORS: ColorTokens = {
   textPrimary: '#E6EDF7',
   textMuted: '#8FA0B8',
   textInverse: '#10141D',
+};
+
+export const PHOSPHOR_TRUECOLOR_COLORS: ColorTokens = {
+  bgCanvas: '#030905',
+  bgSurface: '#07120b',
+  bgElevated: '#0b1c11',
+  borderSubtle: '#123822',
+  borderFocus: '#ffb02e',
+  primary: '#3dff8b',
+  secondary: '#39d7ff',
+  success: '#3dff8b',
+  warning: '#ffb02e',
+  error: '#ff4d5e',
+  unknown: '#5f8a70',
+  textPrimary: '#cfe9d6',
+  textMuted: '#5f8a70',
+  textInverse: '#030905',
+};
+
+export const PHOSPHOR_ACCENTS: CockpitAccentTokens = {
+  green: '#3dff8b',
+  greenDim: '#27a35f',
+  amber: '#ffb02e',
+  cyan: '#39d7ff',
+  magenta: '#ff5fd0',
+  violet: '#b48bff',
+  blue: '#7aa8ff',
+  red: '#ff4d5e',
+  muted: '#5f8a70',
+  dim: '#38543f',
+};
+
+const ANSI_ACCENTS: CockpitAccentTokens = {
+  green: 'green',
+  greenDim: 'green',
+  amber: 'yellow',
+  cyan: 'cyan',
+  magenta: 'magenta',
+  violet: 'magenta',
+  blue: 'blue',
+  red: 'red',
+  muted: 'gray',
+  dim: 'gray',
 };
 
 const ANSI_COLORS: ColorTokens = {
@@ -84,6 +144,13 @@ const ANSI_COLORS: ColorTokens = {
   textInverse: 'black',
 };
 
+const PHOSPHOR_ANSI_COLORS: ColorTokens = {
+  ...ANSI_COLORS,
+  borderFocus: 'yellow',
+  primary: 'green',
+  secondary: 'cyan',
+};
+
 const NO_COLORS: ColorTokens = {
   bgCanvas: undefined,
   bgSurface: undefined,
@@ -101,12 +168,20 @@ const NO_COLORS: ColorTokens = {
   textInverse: undefined,
 };
 
-export function resolveTokens(colorLevel: ColorLevel, ascii = false): DesignTokens {
+export function resolveCockpitAccents(colorLevel: ColorLevel): CockpitAccentTokens {
+  return colorLevel === 'truecolor' ? PHOSPHOR_ACCENTS : ANSI_ACCENTS;
+}
+
+export function resolveTokens(
+  colorLevel: ColorLevel,
+  ascii = false,
+  palette: ThemePalette = 'slate',
+): DesignTokens {
   const colors = colorLevel === 'truecolor'
-    ? TRUECOLOR_COLORS
+    ? (palette === 'phosphor' ? PHOSPHOR_TRUECOLOR_COLORS : TRUECOLOR_COLORS)
     : colorLevel === 'none'
       ? NO_COLORS
-      : ANSI_COLORS;
+      : (palette === 'phosphor' ? PHOSPHOR_ANSI_COLORS : ANSI_COLORS);
   return {
     colorLevel,
     colors,
@@ -114,9 +189,12 @@ export function resolveTokens(colorLevel: ColorLevel, ascii = false): DesignToke
   };
 }
 
-export function detectAppTokens(env: NodeJS.ProcessEnv = process.env): DesignTokens {
+export function detectAppTokens(
+  env: NodeJS.ProcessEnv = process.env,
+  palette: ThemePalette = env.AGENT_TUI_THEME === 'slate' ? 'slate' : 'phosphor',
+): DesignTokens {
   const isCi = Boolean(env.CI && env.CI !== '0' && env.CI !== 'false');
   const caps = detectTerminalCapabilities(env, process.stdout, isCi);
   const ascii = env.TERM === 'dumb' || env.AGENT_TUI_ASCII === '1';
-  return resolveTokens(caps.colorLevel, ascii);
+  return resolveTokens(caps.colorLevel, ascii, palette);
 }
