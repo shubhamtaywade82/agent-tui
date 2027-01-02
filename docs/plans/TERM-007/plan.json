@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "featureId": "TERM-007",
+  "title": "Wire Explorer Tab, Forward Assistant Metadata & Register New Tests in npm test",
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "title": "Mount ExplorerView tab and forward assistant metadata in App.tsx",
+      "description": "Add explorer tab (Alt+5, Ctrl+T cycle, CommandPalette) mounting ExplorerView with read-only files + git diff loaded only when active, and forward model/durationMs/thinkingMs/tokens/skill in handleSendMessage. Extend test/app-shell.test.tsx.",
+      "type": "feature",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-001", "ACC-002"],
+      "likelyFiles": [
+        "src/App.tsx",
+        "test/app-shell.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/app-shell.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "s",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-002",
+      "title": "Register all test/*.test.{ts,tsx} files in package.json scripts.test",
+      "description": "Add all 20 missing test files to package.json scripts.test and add test/test-script-coverage.test.ts enforcing that every root test file is registered in npm test.",
+      "type": "feature",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-003", "ACC-004"],
+      "likelyFiles": [
+        "package.json",
+        "test/test-script-coverage.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/test-script-coverage.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "xs",
+      "risk": "low",
+      "tdd": { "required": true }
+    }
+  ],
+  "edges": [],
+  "verticalSlices": [
+    ["TASK-001", "TASK-002"]
+  ]
+}

@@ -19,6 +19,10 @@ export interface McpServerConfig {
   disabledReason?: string; description: string;
 }
 
+function commandExists(cmd: string): boolean {
+  try { (require('node:child_process') as any).execSync(`command -v ${cmd}`, { stdio: 'ignore' }); return true; } catch { return false; }
+}
+
 export const MCP_SERVERS: McpServerConfig[] = [
   { id: 'memory', name: 'Knowledge Graph Memory', command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory'], enabled: true, description: 'Graph persistent memory' },
   { id: 'filesystem', name: 'Local Filesystem', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', process.cwd(), ...envList('AGENT_FS_EXTRA_DIRS', [])], enabled: true, description: 'File operations' },
@@ -28,8 +32,8 @@ export const MCP_SERVERS: McpServerConfig[] = [
   { id: 'sequential-thinking', name: 'Sequential Thinking', command: 'npx', args: ['-y', '@modelcontextprotocol/server-sequential-thinking'], enabled: true, description: 'Thought sequences' },
   { id: 'binance-sdk', name: 'Binance Local SDK', command: 'node', args: ['./node_modules/@nemesis-oss/binance-sdk/dist/mcp/index.js'], enabled: true, description: 'Binance Spot, Futures, Margin SDK' },
   { id: 'binance-cloud', name: 'Binance Agentic Cloud', url: process.env['BINANCE_MCP_URL'] || 'https://agent.binance.com/mcp/agentic', transport: 'http', enabled: Boolean(process.env['BINANCE_OAUTH_TOKEN']), disabledReason: 'Requires OAuth token in BINANCE_OAUTH_TOKEN', description: 'Binance Cloud trading & market data' },
-  { id: 'agent-memory', name: 'Agent Memory Kit', command: 'agent-memory', args: ['mcp'], enabled: Boolean(process.env['AGENT_MEMORY_ENABLED']), disabledReason: 'Set AGENT_MEMORY_ENABLED=1 and install agent-memory-kit', description: 'Cross-session memory (observations + FTS5 retrieval)' },
-  { id: 'rails-flow-explorer', name: 'Rails Flow Explorer', command: 'rfe-mcp', args: ['--repo', process.cwd()], enabled: Boolean(process.env['RAILS_FLOW_EXPLORER']) || existsSync(resolve(process.cwd(), 'config/routes.rb')), disabledReason: 'Requires rfe-mcp on PATH and a Rails repo (config/routes.rb)', description: 'Rails code intelligence (FeatureGraph, routes, models, impact)' },
+  { id: 'agent-memory', name: 'Agent Memory Kit', command: 'agent-memory', args: ['mcp'], enabled: commandExists('agent-memory'), disabledReason: 'Install agent-memory-kit so `agent-memory` is on PATH', description: 'Cross-session memory (observations + FTS5 retrieval)' },
+  { id: 'rails-flow-explorer', name: 'Rails Flow Explorer', command: 'rfe-mcp', args: ['--repo', process.cwd()], enabled: commandExists('rfe-mcp'), disabledReason: 'Install rails-flow-explorer so `rfe-mcp` is on PATH', description: 'Rails/Ruby code intelligence (FeatureGraph, routes, models, impact)' },
 ];
 
 import { evaluateMathExpression, calculator } from './utils/math.js';
