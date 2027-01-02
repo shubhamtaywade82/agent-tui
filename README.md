@@ -8,7 +8,7 @@ Built on `@nemesis-oss/ollama-sdk` + the official `openai` SDK + Ink (React for 
 
 - **Reason & iterate** — think → call tools → observe → respond, across up to 12 iterations per run.
 - **Talk to any LLM** — Ollama (local), OpenAI (GPT-4o), any OpenAI-compatible endpoint such as Z.ai (GLM-4.6), or Anthropic (Claude). Swap with one env var.
-- **Use 45+ tools** — filesystem, git, web search, code execution, embeddings/RAG, image generation, vision, TTS/ASR, and MCP servers (memory, time, fetch, sequential-thinking, Binance).
+- **Use 45+ tools** — filesystem, git, web search, code execution, embeddings/RAG, image generation, vision, TTS/ASR, and MCP servers (memory, time, fetch, sequential-thinking, Binance; plus agent-memory, rails-flow-explorer and the Agentic SDLC kit `kit mcp` when those commands are installed).
 - **Run three ways** — interactive TUI (`npm start`), headless CLI (`agent-tui run "..."`), or HTTP API (`agent-tui serve`).
 - **Persist conversations** — sessions saved as JSON, resumable, exportable to Markdown.
 - **Stay secure** — secrets live in `.env` (git-ignored); the GitHub token is injected at runtime and never persisted.
