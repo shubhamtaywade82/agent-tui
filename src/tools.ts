@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import { writeFileSync, readFileSync, existsSync, readdirSync, chmodSync } from 'node:fs';
 import { resolve, basename } from 'node:path';
 import { z } from 'zod';
@@ -20,7 +21,7 @@ export interface McpServerConfig {
 }
 
 function commandExists(cmd: string): boolean {
-  try { (require('node:child_process') as any).execSync(`command -v ${cmd}`, { stdio: 'ignore' }); return true; } catch { return false; }
+  try { execSync(`command -v ${cmd}`, { stdio: 'ignore' }); return true; } catch { return false; }
 }
 
 export const MCP_SERVERS: McpServerConfig[] = [
@@ -33,6 +34,7 @@ export const MCP_SERVERS: McpServerConfig[] = [
   { id: 'binance-sdk', name: 'Binance Local SDK', command: 'node', args: ['./node_modules/@nemesis-oss/binance-sdk/dist/mcp/index.js'], enabled: true, description: 'Binance Spot, Futures, Margin SDK' },
   { id: 'binance-cloud', name: 'Binance Agentic Cloud', url: process.env['BINANCE_MCP_URL'] || 'https://agent.binance.com/mcp/agentic', transport: 'http', enabled: Boolean(process.env['BINANCE_OAUTH_TOKEN']), disabledReason: 'Requires OAuth token in BINANCE_OAUTH_TOKEN', description: 'Binance Cloud trading & market data' },
   { id: 'agent-memory', name: 'Agent Memory Kit', command: 'agent-memory', args: ['mcp'], enabled: commandExists('agent-memory'), disabledReason: 'Install agent-memory-kit so `agent-memory` is on PATH', description: 'Cross-session memory (observations + FTS5 retrieval)' },
+  { id: 'agentic-sdlc-kit', name: 'Agentic SDLC Kit', command: 'kit', args: ['mcp'], enabled: commandExists('kit'), disabledReason: 'Install agentic-sdlc-kit so `kit` is on PATH', description: 'Kit agent tools: work routing, evidence-gated lifecycle, verification status (the kit stays the authority on completion)' },
   { id: 'rails-flow-explorer', name: 'Rails Flow Explorer', command: 'rfe-mcp', args: ['--repo', process.cwd()], enabled: commandExists('rfe-mcp'), disabledReason: 'Install rails-flow-explorer so `rfe-mcp` is on PATH', description: 'Rails/Ruby code intelligence (FeatureGraph, routes, models, impact)' },
 ];
 
