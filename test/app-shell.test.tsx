@@ -57,4 +57,21 @@ describe('App shell modernization (TERM-001 ACC-005)', () => {
     assert.doesNotMatch(src, /borderColor="cyan"/);
     assert.doesNotMatch(src, /borderColor="green"/);
   });
+
+  test('mounts ExplorerView tab with lazy workspace files and git diff (TERM-007 ACC-001)', () => {
+    const src = read('src/App.tsx');
+    assert.match(src, /ExplorerView/);
+    assert.match(src, /key:\s*'explorer'/);
+    assert.match(src, /isActive=\{activeTab === 'explorer'\}/);
+    assert.match(src, /git',\s*\['diff'/);
+  });
+
+  test('handleSendMessage forwards model, durationMs, thinkingMs, tokens, and skill (TERM-007 ACC-002)', () => {
+    const src = read('src/App.tsx');
+    assert.match(src, /model:\s*extra\?\.model/);
+    assert.match(src, /durationMs:\s*extra\?\.durationMs/);
+    assert.match(src, /thinkingMs:\s*extra\?\.thinkingMs/);
+    assert.match(src, /tokens:\s*extra\?\.tokens/);
+    assert.match(src, /skill:\s*extra\?\.skill/);
+  });
 });

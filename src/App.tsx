@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { Box, Text, useInput, useWindowSize } from '@nemesis-oss/termina-core';
 import { ThemeProvider, Badge } from '@nemesis-oss/termina-ui';
@@ -15,6 +15,7 @@ import Chat, { type ChatMessage } from './components/Chat.js';
 import StatusBar from './components/StatusBar.js';
 import GenUIPanel from './components/GenUIPanel.js';
 import { SupervisorPanel } from './components/SupervisorPanel.js';
+import { ExplorerView, type ExplorerFileEntry } from './components/explorer/index.js';
 import { MissionBar } from './components/MissionBar.js';
 import { useOllama } from './hooks/useOllama.js';
 import { appTerminaTheme, appTokens, myTheme } from './theme.js';
@@ -35,9 +36,30 @@ const TABS: Tab[] = [
   { key: 'system', label: 'Observatory' },
   { key: 'genui', label: 'GenUI' },
   { key: 'supervisor', label: 'Supervisor' },
+  { key: 'explorer', label: 'Explorer' },
 ];
 
-const TAB_KEYS = ['chat', 'system', 'genui', 'supervisor'] as const;
+const TAB_KEYS = ['chat', 'system', 'genui', 'supervisor', 'explorer'] as const;
+
+function readWorkspaceFiles(): ExplorerFileEntry[] {
+  try {
+    return readdirSync(process.cwd(), { withFileTypes: true })
+      .filter((e) => !e.name.startsWith('.git') && e.name !== 'node_modules' && e.name !== 'dist')
+      .map((e) => ({ path: e.name, kind: (e.isDirectory() ? 'dir' : 'file') as 'dir' | 'file' }))
+      .sort((a, b) => (a.kind === b.kind ? a.path.localeCompare(b.path) : a.kind === 'dir' ? -1 : 1))
+      .slice(0, 40);
+  } catch {
+    return [];
+  }
+}
+
+function readGitDiff(): string {
+  try {
+    return execFileSync('git', ['diff', '--no-color'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).slice(0, 8000);
+  } catch {
+    return '';
+  }
+}
 
 function readAppVersion(): string {
   try {
@@ -184,6 +206,11 @@ const App: React.FC = () => {
           thinking,
           tool_calls: extra?.tool_calls,
           tool_call_id: extra?.tool_call_id,
+          model: extra?.model,
+          durationMs: extra?.durationMs,
+          thinkingMs: extra?.thinkingMs,
+          tokens: extra?.tokens,
+          skill: extra?.skill,
         });
       }
       return next;
@@ -193,6 +220,10 @@ const App: React.FC = () => {
   const tokenCount = useMemo(
     () => messages.reduce((acc, msg) => acc + (msg.tokens ?? Math.ceil(msg.content.length / 4)), 0),
     [messages],
+  );
+  const explorerData = useMemo(
+    () => (activeTab === 'explorer' ? { files: readWorkspaceFiles(), diffPatch: readGitDiff() } : { files: [], diffPatch: '' }),
+    [activeTab],
   );
 
   const mcpTone = mcpStatus.connected > 0
@@ -398,6 +429,16 @@ const App: React.FC = () => {
             </Box>
             <Box display={activeTab === 'supervisor' ? 'flex' : 'none'} width={columns} flexDirection="column">
               <SupervisorPanel width={columns} height={Math.max(6, rows - 4)} theme={myTheme} isActive={activeTab === 'supervisor'} pollMs={5_000} />
+            </Box>
+            <Box display={activeTab === 'explorer' ? 'flex' : 'none'} width={columns} flexDirection="column">
+              <ExplorerView
+                files={explorerData.files}
+                diffPatch={explorerData.diffPatch}
+                freshness={gitBranch || 'unknown'}
+                width={Math.max(40, columns - 2)}
+                isActive={activeTab === 'explorer'}
+                tokens={appTokens}
+              />
             </Box>
           </>
         )}
