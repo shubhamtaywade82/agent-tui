@@ -393,3 +393,23 @@ describe('TranscriptView.renderEvent — system events', () => {
     assert.ok(hasText(snapshot(ev2), 'qwen3:8b'));
   });
 });
+
+describe('TranscriptView — hooks order & relative timeline (TERM-002 ACC-002, ACC-003)', () => {
+  test('declares useState before empty-events early return (Rules of Hooks)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../src/components/TranscriptView.tsx', import.meta.url), 'utf8');
+    const stateIdx = src.indexOf('useState<Set<number>>');
+    const earlyReturnIdx = src.indexOf('if (events.length === 0)');
+    assert.ok(stateIdx > 0 && earlyReturnIdx > 0, 'expected both useState and empty early return');
+    assert.ok(stateIdx < earlyReturnIdx, 'useState must appear before early return when events.length === 0');
+  });
+
+  test('uses normalizeWaterfallItems and real usage contextWindow', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../src/components/TranscriptView.tsx', import.meta.url), 'utf8');
+    assert.match(src, /normalizeWaterfallItems\(events\)/);
+    assert.match(src, /windowSize=\{contextWindow\}/);
+    assert.match(src, /estimated=\{economics\.estimated\}/);
+    assert.doesNotMatch(src, /startMs:\s*e\.timestamp/);
+  });
+});

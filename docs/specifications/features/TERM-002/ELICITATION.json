@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "featureId": "TERM-002",
+  "answers": [
+    {
+      "questionId": "users",
+      "value": "Developers and operators using Termina (agentic-tui) Chat, TranscriptView, and inline tool approval workflows.",
+      "source": "assumption",
+      "answeredAt": "2027-01-02T07:29:57.893Z"
+    },
+    {
+      "questionId": "done",
+      "value": "TurnStreamPanels removes hardcoded 4800/2100/$3/$15/8x constants and plots relative-ms Waterfall/Timeline bars; TranscriptView fixes useState hook ordering; ApprovalCard enforces canRememberForSession with risk badge and optional countdown; Chat.tsx wires ApprovalCard, live estimated ContextMeter, and MissionBar height accounting; typecheck/test/build pass.",
+      "source": "assumption",
+      "answeredAt": "2027-01-02T07:29:57.893Z"
+    },
+    {
+      "questionId": "rollback",
+      "value": "revert-deploy",
+      "source": "assumption",
+      "answeredAt": "2027-01-02T07:29:57.893Z"
+    },
+    {
+      "questionId": "data-sensitivity",
+      "value": "internal",
+      "source": "user",
+      "answeredAt": "2027-01-02T07:31:07.938Z"
+    },
+    {
+      "questionId": "auth-change",
+      "value": "no",
+      "source": "user",
+      "answeredAt": "2027-01-02T07:31:07.939Z"
+    },
+    {
+      "questionId": "production-impact",
+      "value": "no",
+      "source": "user",
+      "answeredAt": "2027-01-02T07:31:07.939Z"
+    }
+  ]
+}

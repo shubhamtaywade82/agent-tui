@@ -33,17 +33,26 @@ export interface VerificationReport {
 /** Detect sensible default checks from package.json scripts. */
 export function detectVerificationChecks(cwd = process.cwd()): VerificationCheckSpec[] {
   const pkgPath = resolve(cwd, 'package.json');
-  if (!existsSync(pkgPath)) return [];
-  try {
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { scripts?: Record<string, string> };
-    const scripts = pkg.scripts ?? {};
-    const out: VerificationCheckSpec[] = [];
-    if (scripts.typecheck) out.push({ id: 'typecheck', command: 'npm', args: ['run', 'typecheck'], timeoutMs: 60_000 });
-    if (scripts.test) out.push({ id: 'test', command: 'npm', args: ['test'], timeoutMs: 120_000 });
-    return out;
-  } catch {
-    return [];
+  if (existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { scripts?: Record<string, string> };
+      const scripts = pkg.scripts ?? {};
+      const out: VerificationCheckSpec[] = [];
+      if (scripts.typecheck) out.push({ id: 'typecheck', command: 'npm', args: ['run', 'typecheck'], timeoutMs: 60_000 });
+      if (scripts.test) out.push({ id: 'test', command: 'npm', args: ['test'], timeoutMs: 120_000 });
+      if (out.length) return out;
+    } catch { /* fall through to Ruby detection */ }
   }
+
+  const gemfilePath = resolve(cwd, 'Gemfile');
+  if (existsSync(gemfilePath)) {
+    const out: VerificationCheckSpec[] = [];
+    out.push({ id: 'rspec', command: 'bundle', args: ['exec', 'rspec'], timeoutMs: 300_000 });
+    try { (require('node:child_process') as any).execSync('which rubycritic', { stdio: 'ignore' }); out.push({ id: 'rubycritic', command: 'bundle', args: ['exec', 'rubycritic', '--no-browser'], timeoutMs: 300_000 }); } catch { /* not installed */ }
+    return out;
+  }
+
+  return [];
 }
 
 export async function runVerification(

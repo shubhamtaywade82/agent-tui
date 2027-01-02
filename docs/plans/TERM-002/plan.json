@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "featureId": "TERM-002",
+  "title": "P2 Honest TurnStream Telemetry, Hooks Fix & Unified Approval Card",
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "title": "Remove hardcoded TurnStream telemetry and fix relative Waterfall/Timeline math",
+      "description": "Update src/components/TurnStreamPanels.tsx to remove hardcoded inputTokens=4800, system=2100, Claude $3/$15 pricing, and 8x multiplier. Compute real usage-backed or explicitly estimated metrics, add normalizeWaterfallItems() using relative runStartMs offsets, and guard bounds inside Waterfall and Timeline.",
+      "type": "bugfix",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-001", "ACC-002"],
+      "likelyFiles": [
+        "src/components/TurnStreamPanels.tsx",
+        "test/turn-stream-panels.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/turn-stream-panels.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "s",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-002",
+      "title": "Fix TranscriptView hook ordering and wire relative offsets + ContextMeter",
+      "description": "Move useState above the early empty return in src/components/TranscriptView.tsx, use normalizeWaterfallItems() for relative-ms Waterfall/Timeline, derive windowSize from usage events, and render ContextMeter in compact mode. Add Rules-of-Hooks transition coverage in test/TranscriptView.test.ts.",
+      "type": "bugfix",
+      "dependencies": ["TASK-001"],
+      "acceptanceCriteria": ["ACC-002", "ACC-003"],
+      "likelyFiles": [
+        "src/components/TranscriptView.tsx",
+        "test/TranscriptView.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/TranscriptView.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "s",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-003",
+      "title": "Add unified fail-closed ApprovalCard primitive",
+      "description": "Create src/components/primitives/ApprovalCard.tsx using StatusPill, Card, appTokens, and canRememberForSession(toolName) with optional server, risk level badge, preview text, and fail-closed countdown timer.",
+      "type": "feature",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-004"],
+      "likelyFiles": [
+        "src/components/primitives/ApprovalCard.tsx",
+        "test/approval-card.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/approval-card.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "s",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-004",
+      "title": "Wire ApprovalCard, live ContextMeter, and MissionBar height into Chat.tsx",
+      "description": "Update src/components/Chat.tsx to subtract MissionBar row overhead from chatHeight when tasks exist, replace bespoke inline pendingApproval JSX with ApprovalCard enforcing canRememberForSession, and display an honest estimated ContextMeter above the chat viewport.",
+      "type": "feature",
+      "dependencies": ["TASK-001", "TASK-002", "TASK-003"],
+      "acceptanceCriteria": ["ACC-005", "ACC-006"],
+      "likelyFiles": [
+        "src/components/Chat.tsx",
+        "test/chat-p2.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/chat-p2.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "m",
+      "risk": "medium",
+      "tdd": { "required": true }
+    }
+  ],
+  "edges": [
+    { "from": "TASK-001", "to": "TASK-002", "reason": "TranscriptView consumes fixed TurnStreamPanels helpers" },
+    { "from": "TASK-001", "to": "TASK-004", "reason": "Chat builds on honest telemetry conventions" },
+    { "from": "TASK-002", "to": "TASK-004", "reason": "Chat hosts fixed TranscriptView" },
+    { "from": "TASK-003", "to": "TASK-004", "reason": "Chat renders unified ApprovalCard" }
+  ],
+  "verticalSlices": [
+    ["TASK-001", "TASK-002"],
+    ["TASK-003", "TASK-004"]
+  ]
+}

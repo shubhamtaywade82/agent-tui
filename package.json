@@ -81,7 +81,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.2.0",
     "@testcontainers/postgresql": "^11.5.0",
-    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@types/dockerode": "^3.3.39",
     "@types/node": "^22.20.2",

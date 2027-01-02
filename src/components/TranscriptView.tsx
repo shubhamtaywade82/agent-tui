@@ -46,8 +46,10 @@ import {
   deriveLoopPhase,
   calcEconomics,
   calcContext,
+  normalizeWaterfallItems,
   type TurnPhase,
 } from './TurnStreamPanels.js';
+import { ContextMeter } from './primitives/ContextMeter.js';
 
 export interface TranscriptViewProps {
   /** Ordered events to render. */
@@ -327,21 +329,27 @@ export function renderEvent(ev: TranscriptEvent, ctx?: RenderEventContext): Reac
 
 /** The full transcript view — TurnStream observatory when width allows, otherwise single column. */
 export const TranscriptView: React.FC<TranscriptViewProps> = ({ events, height, isActive = true, width, phase, onElicitationRespond }) => {
+  const [expandedToolIds, setExpandedToolIds] = useState<Set<number>>(new Set());
   const numCols = typeof width === 'number' ? width : 100;
   const isObservatory = numCols >= 88 && height >= 12;
   const derivedPhase = useMemo(() => deriveLoopPhase(events, phase), [events, phase]);
   const wireLines = useMemo(() => events.map(toWireLabel), [events]);
   const economics = useMemo(() => calcEconomics(events), [events]);
   const context = useMemo(() => calcContext(events), [events]);
-  const waterfallItems = useMemo(() => events.filter((e) => (e.kind === 'thinking' || e.kind === 'tool' || e.kind === 'assistant') && (e as any).durationMs).map((e) => ({
-    id: e.id, title: e.kind === 'tool' ? (e as any).name : e.kind, kind: (e.kind === 'thinking' ? 'thinking' : e.kind === 'tool' ? 'tool' : 'text') as 'thinking' | 'tool' | 'text', startMs: e.timestamp, endMs: e.timestamp + ((e as any).durationMs ?? 100),
-  })), [events]);
+  const contextWindow = useMemo(() => {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i];
+      if (ev?.kind === 'usage' && ev.contextWindow > 0) return ev.contextWindow;
+    }
+    return undefined;
+  }, [events]);
+  const waterfallItems = useMemo(() => normalizeWaterfallItems(events), [events]);
+  const contextTotal = context.system + context.history + context.thinking + context.tools + context.text;
 
   if (events.length === 0) {
     return <Box height={height} width={width} alignItems="center" justifyContent="center"><Text dimColor>Transcript is empty. Type a prompt to start streaming.</Text></Box>;
   }
 
-  const [expandedToolIds, setExpandedToolIds] = useState<Set<number>>(new Set());
   const renderCtx: RenderEventContext = {
     isToolExpanded: (id: number) => expandedToolIds.has(id),
     onToggleTool: (id: number) => setExpandedToolIds((prev) => {
@@ -360,7 +368,15 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({ events, height, 
   if (!isObservatory) {
     return (
       <Box flexDirection="column" width={width} height={height}>
-        <Box flexDirection="row" justifyContent="space-between" paddingX={1}><LoopStrip phase={derivedPhase} /><Text dimColor>events: {events.length}</Text></Box>
+        <Box flexDirection="row" justifyContent="space-between" paddingX={1}>
+          <LoopStrip phase={derivedPhase} />
+          <Box flexDirection="row" gap={1}>
+            {contextWindow ? (
+              <ContextMeter usedTokens={contextTotal} windowTokens={contextWindow} estimated={economics.estimated} barWidth={8} />
+            ) : null}
+            <Text dimColor>events: {events.length}</Text>
+          </Box>
+        </Box>
         {scrollContent}
       </Box>
     );
@@ -381,7 +397,7 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({ events, height, 
           <Text dimColor>streaming transcript</Text>{scrollContent}
         </Box>
         <Box flexDirection="column" width={26} height={bodyHeight} borderStyle="single" borderColor="gray">
-          <ContextPanel context={context} width={22} /><Waterfall items={waterfallItems} totalMs={economics.elapsedMs} trackWidth={12} /><Economics metrics={economics} />
+          <ContextPanel context={context} windowSize={contextWindow} width={22} estimated={economics.estimated} /><Waterfall items={waterfallItems} totalMs={economics.elapsedMs} trackWidth={12} /><Economics metrics={economics} />
         </Box>
       </Box>
       <Box flexDirection="column" height={1}><Timeline segments={waterfallItems} totalMs={economics.elapsedMs} width={numCols} /></Box>

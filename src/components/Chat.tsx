@@ -8,7 +8,10 @@ import { ChatAccordion, renderSingleTurn, renderStreamingRows } from './ChatAcco
 import { parseTextToolCalls } from '../utils/text-tool-calls.js';
 import { GENUI_SYSTEM_INSTRUCTIONS } from '../toolbox/genui.js';
 import { defaultChatSystemPrompt, withUntrustedContentRule } from '../prompts.js';
-import { budgetMessages, resolveMessageTokenBudget } from '../utils/context.js';
+import { budgetMessages, estimateTokens, resolveMessageTokenBudget } from '../utils/context.js';
+import { ApprovalCard } from './primitives/ApprovalCard.js';
+import { ContextMeter } from './primitives/ContextMeter.js';
+import { appTokens } from '../theme.js';
 import { ToolCallLedger } from '../utils/tool-loop-guard.js';
 import { loadConfig, type ProviderName } from '../config.js';
 import type { LLMProvider } from '../providers.js';
@@ -28,7 +31,7 @@ import { TranscriptView } from './TranscriptView.js';
 import { useTranscript } from '../hooks/useTranscript.js';
 import { runOllamaChat, makeUserEvent, makePlanEvent, makePlanStatusPatch, makeSystemEvent } from '../transcript/index.js';
 import { useElicitation } from '../hooks/useElicitation.js';
-import { isDangerousTool } from '../transcript/elicitation-policy.js';
+import { canRememberForSession, isDangerousTool } from '../transcript/elicitation-policy.js';
 import { filterValidHistory, loadHistory, saveHistoryFile } from './chat/history.js';
 import { prepareMessages } from './chat/messages.js';
 import { cleanContinuation, isPrematureStall, resolvePendingContinuation } from './chat/continuation.js';
@@ -138,7 +141,16 @@ const Chat: React.FC<ChatProps> = ({
   // whole UI down line by line.
   const contOverhead = pendingContinuation ? (pendingContinuation.detail ? 8 : 7) : 0;
   const approvalOverhead = pendingApproval ? 8 : 0;
-  const chatHeight = Math.max(3, rows - 7 - menuOverhead - toastOverhead - contOverhead - approvalOverhead);
+  const missionOverhead = (() => {
+    try { return getTaskRuntime().listTasks().length > 0 ? 1 : 0; } catch { return 0; }
+  })();
+  const contextStripOverhead = 1;
+  const chatHeight = Math.max(3, rows - 7 - menuOverhead - toastOverhead - contOverhead - approvalOverhead - missionOverhead - contextStripOverhead);
+  const contextWindow = useMemo(() => loadConfig().numCtx || 32768, []);
+  const estimatedContextTokens = useMemo(
+    () => messages.reduce((sum, m) => sum + estimateTokens(m.content || '') + estimateTokens(m.thinking || ''), 0),
+    [messages],
+  );
 
   useEffect(() => {
     setSelectedCmdIndex(0); abortRef.current?.abort();
@@ -238,6 +250,7 @@ const Chat: React.FC<ChatProps> = ({
     if (!isActive || isSelectingModel) return;
     if (pendingApproval) {
       if (inp === 'y' || inp === 'Y') { resolveApproval('allow_once'); return; }
+      if ((inp === 's' || inp === 'S') && canRememberForSession(pendingApproval.name)) { resolveApproval('allow_session'); return; }
       if (inp === 'n' || inp === 'N' || key.escape) { resolveApproval('deny'); return; }
       return;
     }
@@ -965,6 +978,10 @@ const Chat: React.FC<ChatProps> = ({
 
   return (
     <Box flexDirection="column" width={columns}>
+      <Box paddingX={1} width={columns} flexDirection="row" justifyContent="space-between" alignItems="center">
+        <Text color={appTokens.colors.textMuted}>{`view: ${viewMode} · ${selectedModel}`}</Text>
+        <ContextMeter usedTokens={estimatedContextTokens} windowTokens={contextWindow} estimated={true} barWidth={10} tokens={appTokens} />
+      </Box>
       <Box paddingX={1} width={columns} onClick={() => setFocus(1)}>
         {messages.length === 0 ? (
           <Box height={chatHeight} width="100%" flexDirection="column" alignItems="center" justifyContent="center">
@@ -1044,18 +1061,15 @@ const Chat: React.FC<ChatProps> = ({
       )}
 
       {pendingApproval && (
-        <Box borderStyle="round" borderColor="yellow" paddingX={1} flexDirection="column" width={columns}>
-          <Text bold color="yellow">⚠ Approval required: {pendingApproval.name}</Text>
-          <Text color="white">{pendingApproval.preview.slice(0, 600)}</Text>
-          <Box flexDirection="row" gap={2} marginTop={1} alignItems="center">
-            <Box onClick={() => resolveApproval('allow_once')} borderStyle="round" borderColor="green" paddingX={1}>
-              <Text color="green" bold>✓ Allow once [Y]</Text>
-            </Box>
-            <Box onClick={() => resolveApproval('deny')} borderStyle="round" borderColor="red" paddingX={1}>
-              <Text color="red" bold>✗ Deny [N]</Text>
-            </Box>
-          </Box>
-        </Box>
+        <ApprovalCard
+          toolName={pendingApproval.name}
+          server={providerName}
+          riskLevel={isDangerousTool(pendingApproval.name) ? 'high' : 'medium'}
+          preview={pendingApproval.preview}
+          onResolve={resolveApproval}
+          width={columns}
+          tokens={appTokens}
+        />
       )}
 
       {pendingContinuation && (
