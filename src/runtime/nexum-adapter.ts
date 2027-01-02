@@ -23,43 +23,88 @@ function stripSlash(url: string): string {
   return url.endsWith('/') ? url.slice(0, -1) : url;
 }
 
-function mapNexumEvent(raw: Record<string, unknown>, runId: string): RuntimeEvent | null {
+function extractOutputContent(output: unknown): string {
+  if (typeof output === 'string') return output;
+  if (output && typeof output === 'object' && 'content' in output) {
+    return String((output as { content?: unknown }).content ?? '');
+  }
+  return '';
+}
+
+function formatToolResult(result: unknown): string {
+  if (typeof result === 'string') return result;
+  if (result === undefined || result === null) return '';
+  try { return JSON.stringify(result); } catch { return String(result); }
+}
+
+function isToolResultSuccess(result: unknown): boolean {
+  if (!result || typeof result !== 'object') return true;
+  const obj = result as Record<string, unknown>;
+  return obj.ok !== false && obj.success !== false && obj.error === undefined;
+}
+
+function mapNexumEvent(raw: Record<string, unknown>, runId: string, sessionId = ''): RuntimeEvent | null {
   const kind = String(raw.type ?? '');
-  if (kind === 'token' || kind === 'text_delta') return { type: 'token', delta: String(raw.delta ?? raw.text ?? '') };
-  if (kind === 'thinking' || kind === 'thinking_delta') return { type: 'thinking', delta: String(raw.delta ?? raw.text ?? '') };
-  if (kind === 'tool_call' || kind === 'tool_start') return { type: 'tool_call', name: String(raw.tool ?? raw.name ?? 'tool'), args: raw.args ?? raw.input };
-  if (kind === 'tool_result' || kind === 'tool_end') {
+  if (kind === 'answer.delta') return { type: 'token', delta: String(raw.text ?? '') };
+  if (kind === 'thought.delta') return { type: 'thinking', delta: String(raw.text ?? '') };
+  if (kind === 'tool.started') {
+    return { type: 'tool_call', name: String(raw.name ?? 'tool'), args: raw.args };
+  }
+  if (kind === 'tool.completed') {
     return {
       type: 'tool_result',
-      name: String(raw.tool ?? raw.name ?? 'tool'),
-      output: String(raw.output ?? raw.result ?? ''),
-      success: raw.success !== false && raw.error === undefined,
+      name: String(raw.name ?? 'tool'),
+      output: formatToolResult(raw.result),
+      success: isToolResultSuccess(raw.result),
     };
   }
-  if (kind === 'interaction_requested' || kind === 'approval_requested') {
-    const interaction = (raw.interaction ?? raw) as Record<string, unknown>;
+  if (kind === 'run.approval.required') {
     return {
       type: 'approval_request',
-      id: String(interaction.id ?? ''),
+      id: String(raw.interactionId ?? ''),
       runId,
-      tool: String(interaction.tool ?? interaction.title ?? 'action'),
-      args: interaction.args ?? {},
-      preview: typeof interaction.summary === 'string' ? interaction.summary : undefined,
+      tool: String(raw.tool ?? raw.title ?? 'action'),
+      args: raw.detail !== undefined ? { title: raw.title, detail: raw.detail } : {},
+      preview: typeof raw.summary === 'string' ? raw.summary : undefined,
     };
   }
-  if (kind === 'run_failed' || kind === 'error') return { type: 'error', message: String(raw.error ?? raw.message ?? 'Run failed') };
-  if (kind === 'run_completed') {
-    const output = raw.output as { content?: string } | string | undefined;
-    const content = typeof output === 'string' ? output : (output?.content ?? '');
-    return { type: 'run_done', runId, sessionId: String(raw.sessionId ?? ''), content };
+  if (kind === 'run.failed') {
+    return { type: 'error', message: String(raw.error ?? 'Run failed') };
+  }
+  if (kind === 'run.completed') {
+    return { type: 'run_done', runId, sessionId: String(raw.sessionId ?? sessionId), content: extractOutputContent(raw.output) };
   }
   return null;
 }
 
-function parseSseData(block: string): Record<string, unknown> | null {
-  const line = block.split('\n').find((l) => l.startsWith('data:'));
-  if (!line) return null;
-  try { return JSON.parse(line.slice(5).trim()) as Record<string, unknown>; } catch { return null; }
+interface ParsedSseBlock {
+  seq: number | null;
+  data: Record<string, unknown>;
+}
+
+function parseSseBlock(block: string): ParsedSseBlock | null {
+  let seq: number | null = null;
+  let eventType: string | null = null;
+  const dataLines: string[] = [];
+  for (const line of block.split('\n')) {
+    if (line.startsWith('id:')) {
+      const parsed = Number(line.slice(3).trim());
+      if (Number.isInteger(parsed) && parsed > 0) seq = parsed;
+    } else if (line.startsWith('event:')) {
+      eventType = line.slice(6).trim();
+    } else if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).trim());
+    }
+  }
+  if (dataLines.length === 0) return null;
+  try {
+    const data = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+    if (seq === null && typeof data.seq === 'number' && Number.isInteger(data.seq) && data.seq > 0) seq = data.seq;
+    if (data.type === undefined && eventType) data.type = eventType;
+    return { seq, data };
+  } catch {
+    return null;
+  }
 }
 
 export class NexumRuntimeAdapter implements RuntimeAdapter {
@@ -137,19 +182,29 @@ export class NexumRuntimeAdapter implements RuntimeAdapter {
       const created = await this.requestJson<{ id: string }>('/sessions', { method: 'POST', body: '{}' });
       sessionId = created.id;
     }
-    const started = await this.requestJson<{ id: string; status: string }>(`/sessions/${encodeURIComponent(sessionId)}/runs`, {
-      method: 'POST',
-      body: JSON.stringify({ goal: input.prompt }),
-      signal: input.signal,
-    });
-    const finalContent = await this.followRunEvents(started.id, input);
+    const started = await this.requestJson<{ run: { id: string; status: string } }>(
+      `/sessions/${encodeURIComponent(sessionId)}/runs`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ goal: input.prompt, interactive: Boolean(input.onApproveTool) }),
+        signal: input.signal,
+      },
+    );
+    const runId = started.run.id;
+    const finalContent = await this.followRunEvents(runId, { ...input, sessionId });
     const messages: ChatMessage[] = [...input.history, { role: 'assistant', content: finalContent, timestamp: Date.now() }];
-    return { runId: started.id, sessionId, messages, model: 'nexum' };
+    return { runId, sessionId, messages, model: 'nexum' };
   }
 
-  async followRunEvents(runId: string, input: Pick<StartRunInput, 'onEvent' | 'signal' | 'onApproveTool'>): Promise<string> {
+  async followRunEvents(
+    runId: string,
+    input: Pick<StartRunInput, 'onEvent' | 'signal' | 'onApproveTool'> & { sessionId?: string; afterSeq?: number },
+  ): Promise<string> {
+    let lastSeq = input.afterSeq ?? 0;
+    const extraHeaders: Record<string, string> = { accept: 'text/event-stream' };
+    if (lastSeq > 0) extraHeaders['last-event-id'] = String(lastSeq);
     const res = await this.fetchImpl(`${this.baseUrl}/runs/${encodeURIComponent(runId)}/events`, {
-      headers: this.headers({ accept: 'text/event-stream' }),
+      headers: this.headers(extraHeaders),
       signal: input.signal,
     });
     if (!res.ok || !res.body) throw new Error(`Nexum SSE /runs/${runId}/events → HTTP ${res.status}`);
@@ -165,8 +220,13 @@ export class NexumRuntimeAdapter implements RuntimeAdapter {
         const blocks = buffer.split('\n\n');
         buffer = blocks.pop() ?? '';
         for (const block of blocks) {
-          const parsed = parseSseData(block);
-          const ev = parsed ? mapNexumEvent(parsed, runId) : null;
+          const parsed = parseSseBlock(block);
+          if (!parsed) continue;
+          if (parsed.seq !== null) {
+            if (parsed.seq <= lastSeq) continue;
+            lastSeq = parsed.seq;
+          }
+          const ev = mapNexumEvent(parsed.data, runId, input.sessionId);
           if (!ev) continue;
           if (ev.type === 'token') content += ev.delta;
           if (ev.type === 'run_done' && ev.content) content = ev.content;
