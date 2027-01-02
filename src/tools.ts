@@ -1,4 +1,4 @@
-import { writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, readdirSync, chmodSync } from 'node:fs';
 import { resolve, basename } from 'node:path';
 import { z } from 'zod';
 import { defineTool, ToolRegistry, registerMcpTools, type McpClientLike } from '@nemesis-oss/ollama-sdk';
@@ -127,7 +127,8 @@ export const saveUserConfig = (patch: Partial<UserConfig>): boolean => {
   const current = readConfigStrict();
   if (current === undefined) return false;
   try {
-    writeFileSync(CONFIG_FILE, JSON.stringify({ ...current, ...patch }, null, 2), 'utf8');
+    writeFileSync(CONFIG_FILE, JSON.stringify({ ...current, ...patch }, null, 2), { encoding: 'utf8', mode: 0o600 });
+    chmodSync(CONFIG_FILE, 0o600);
     return true;
   } catch (err) {
     log.warn('config not saved', { file: CONFIG_FILE, error: (err as Error).message });

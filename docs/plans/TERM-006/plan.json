@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "featureId": "TERM-006",
+  "title": "P5 Interactive GenUI Workspace & Explorer (Files | Graph | Diff | Quality)",
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "title": "Add GenUI artifact catalog, action allowlist, and error diagnostics helpers",
+      "description": "Create src/components/genui/artifacts.ts exporting GenUIArtifact, STARTER_ARTIFACTS, validateGenUIAction, and formatGenUIErrors with unit tests in test/genui-workspace.test.ts.",
+      "type": "feature",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-001"],
+      "likelyFiles": [
+        "src/components/genui/artifacts.ts",
+        "test/genui-workspace.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/genui-workspace.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "s",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-002",
+      "title": "Upgrade GenUIPanel with highlighted CodeBlock, diagnostics, and action audit log",
+      "description": "Update src/components/GenUIPanel.tsx to support sessionArtifacts + STARTER_ARTIFACTS, render openui-lang source with @nemesis-oss/termina-ui CodeBlock, show formatGenUIErrors diagnostics, and record bounded host-validated actions via validateGenUIAction.",
+      "type": "feature",
+      "dependencies": ["TASK-001"],
+      "acceptanceCriteria": ["ACC-002"],
+      "likelyFiles": [
+        "src/components/GenUIPanel.tsx",
+        "test/genui-panel.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/genui-panel.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "m",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-003",
+      "title": "Add ExplorerView with Files | Graph | Diff | Quality sub-tabs",
+      "description": "Create src/components/explorer/ExplorerView.tsx and index.ts using Card, StatusPill, appTokens, and upstream DiffView with explicit vs inferred edge styling and honest quality provider statuses.",
+      "type": "feature",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-003", "ACC-004"],
+      "likelyFiles": [
+        "src/components/explorer/ExplorerView.tsx",
+        "src/components/explorer/index.ts",
+        "test/explorer-view.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/explorer-view.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "m",
+      "risk": "low",
+      "tdd": { "required": true }
+    }
+  ],
+  "edges": [
+    { "from": "TASK-001", "to": "TASK-002", "reason": "GenUIPanel consumes artifact catalog, allowlist, and diagnostics helpers" }
+  ],
+  "verticalSlices": [
+    ["TASK-001", "TASK-002"],
+    ["TASK-003"]
+  ]
+}

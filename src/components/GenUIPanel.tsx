@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Box, Text, useInput } from '@nemesis-oss/termina-core';
+import { CodeBlock } from '@nemesis-oss/termina-ui';
 import {
   createGenUIRuntime,
   GenUIRenderer,
@@ -10,104 +11,102 @@ import {
   createUniversalActionDispatcher,
 } from '../toolbox/genui.js';
 import { appTokens } from '../theme.js';
+import { Card, StatusPill } from './primitives/index.js';
+import {
+  STARTER_ARTIFACTS,
+  formatGenUIErrors,
+  validateGenUIAction,
+  type GenUIArtifact,
+} from './genui/artifacts.js';
 
-interface GenUIPanelProps {
+interface ActionLogEntry {
+  readonly ts: string;
+  readonly action: string;
+  readonly allowed: boolean;
+  readonly detail: string;
+}
+
+export interface GenUIPanelProps {
   width: number;
   height: number;
   theme?: any;
   isActive?: boolean;
+  sessionArtifacts?: readonly GenUIArtifact[];
 }
 
-const SCENARIOS = [
-  {
-    id: 'dashboard',
-    title: 'Observatory Dashboard',
-    code: [
-      'root = Container("column", 1, "round", [header, status, gauge, spark, tok])',
-      'header = Text("⚡ AGENT SYSTEM OBSERVATORY", "cyan", true, false)',
-      'status = StatusMessage("All model routers and MCP tool workers active", "success")',
-      'gauge = Gauge(82, "Context Window Utilization", 24)',
-      'spark = Sparkline([14, 22, 35, 48, 62, 58, 70, 82])',
-      'tok = TokenCounter(6560, 8192, "tokens")',
-    ].join('\n'),
-  },
-  {
-    id: 'form',
-    title: 'Cluster Config',
-    code: [
-      'root = Container("column", 1, "round", [title, info, cluster, region, confirm])',
-      'title = Text("Target Service Configuration", "yellow", true, false)',
-      'info = Alert("Environment Setup", "Select runtime cluster and region below", "info")',
-      'cluster = Select("cluster", "Target Cluster", ["production-k8s", "staging-cluster", "dev-sandbox"])',
-      'region = Select("region", "Cloud Region", ["us-east-1", "eu-central-1", "ap-south-1"])',
-      'confirm = Confirm("Apply Deployment", "deployApp", "cancelDeploy")',
-    ].join('\n'),
-  },
-  {
-    id: 'diff',
-    title: 'Patch Review',
-    code: [
-      'root = Container("column", 1, "round", [header, diff, confirm])',
-      'header = Text("Tool Output Patch Review", "magenta", true, false)',
-      'diff = DiffView("--- a/config.json\\n+++ b/config.json\\n@@ -1,3 +1,3 @@\\n-  \\"mode\\": \\"sandbox\\"\\n+  \\"mode\\": \\"production\\"")',
-      'confirm = Confirm("Approve Patch", "approvePatch", "rejectPatch")',
-    ].join('\n'),
-  },
-];
-
-export const GenUIPanel: React.FC<GenUIPanelProps> = ({ width, height, isActive = true }) => {
+export const GenUIPanel: React.FC<GenUIPanelProps> = ({
+  width,
+  height,
+  isActive = true,
+  sessionArtifacts = [],
+}) => {
+  const artifacts = useMemo(
+    () => [...sessionArtifacts, ...STARTER_ARTIFACTS],
+    [sessionArtifacts],
+  );
   const [activeIdx, setActiveIdx] = useState(0);
   const [showCode, setShowCode] = useState(false);
-  const [actionLog, setActionLog] = useState('');
+  const [actionLog, setActionLog] = useState<ActionLogEntry[]>([]);
 
+  const current = artifacts[Math.min(activeIdx, Math.max(0, artifacts.length - 1))] ?? STARTER_ARTIFACTS[0]!;
   const runtime = useMemo(() => createGenUIRuntime(), []);
-  const dispatcher = useMemo(() => {
-    return createUniversalActionDispatcher((act, vals) => {
-      setActionLog(`${act} -> ${JSON.stringify(vals)}`);
-    });
-  }, []);
-
-  const current = SCENARIOS[activeIdx] ?? SCENARIOS[0]!;
   const parsed = useMemo(() => genUiAdapter.parse(current.code), [current.code]);
+  const diagnostics = useMemo(() => formatGenUIErrors(parsed.errors as any), [parsed.errors]);
+  const errorLines = useMemo(
+    () => (parsed.errors ?? []).map((e: any) => Number(e.line)).filter((n) => Number.isFinite(n) && n > 0),
+    [parsed.errors],
+  );
 
-  useInput((input, key) => {
-    if (!isActive) return;
-    if (input === '1') setActiveIdx(0);
-    else if (input === '2') setActiveIdx(1);
-    else if (input === '3') setActiveIdx(2);
-    else if (key.rightArrow || input === 'n' || key.tab) setActiveIdx((p) => (p + 1) % SCENARIOS.length);
-    else if (key.leftArrow || input === 'p') setActiveIdx((p) => (p <= 0 ? SCENARIOS.length - 1 : p - 1));
-    else if (input === 'v' || input === 'c') setShowCode((p) => !p);
-  });
+  const dispatcher = useMemo(() => {
+    const allowedActions = current.allowedActions ?? [];
+    return createUniversalActionDispatcher((act, vals) => {
+      const check = validateGenUIAction(act, allowedActions);
+      const entry: ActionLogEntry = {
+        ts: new Date().toTimeString().slice(0, 8),
+        action: act,
+        allowed: check.allowed,
+        detail: check.allowed ? JSON.stringify(vals) : (check.reason ?? 'denied'),
+      };
+      setActionLog((prev) => [...prev, entry].slice(-5));
+    });
+  }, [current.allowedActions]);
 
+  useInput(
+    (input, key) => {
+      if (!isActive || artifacts.length === 0) return;
+      const digit = Number(input) - 1;
+      if (digit >= 0 && digit < artifacts.length) setActiveIdx(digit);
+      else if (key.rightArrow || input === 'n' || key.tab) setActiveIdx((p) => (p + 1) % artifacts.length);
+      else if (key.leftArrow || input === 'p') setActiveIdx((p) => (p <= 0 ? artifacts.length - 1 : p - 1));
+      else if (input === 'v' || input === 'c') setShowCode((p) => !p);
+    },
+    { isActive },
+  );
+
+  const innerWidth = Math.max(24, width - 2);
   return (
-    <Box flexDirection="column" width={width} height={height} paddingX={1}>
-      {/* Top selector */}
+    <Box flexDirection="column" width={width} height={height} paddingX={1} gap={1}>
       <Box flexDirection="row" justifyContent="space-between" borderStyle="single" borderColor={appTokens.colors.borderSubtle} paddingX={1}>
         <Box flexDirection="row" gap={2}>
-          <Text bold color={appTokens.colors.primary}>Termina GenUI</Text>
-          {SCENARIOS.map((s, i) => (
+          <Text bold color={appTokens.colors.primary}>GENUI WORKSPACE</Text>
+          {artifacts.slice(0, 6).map((s, i) => (
             <Box key={s.id} onClick={() => setActiveIdx(i)}>
               <Text bold={i === activeIdx} color={i === activeIdx ? appTokens.colors.secondary : appTokens.colors.textMuted}>
-                [{i + 1}] {s.title}
+                {`[${i + 1}] ${s.title}${s.source === 'session' ? ' *' : ''}`}
               </Text>
             </Box>
           ))}
         </Box>
         <Box onClick={() => setShowCode((p) => !p)}>
-          <Text color={appTokens.colors.textMuted}>[Tab/1-3 Switch • V Toggle Code]</Text>
+          <Text color={appTokens.colors.textMuted}>[Tab/1-6 Switch • V Source]</Text>
         </Box>
       </Box>
 
-      {/* Main content body */}
-      <Box flexDirection="column" marginTop={1} flexGrow={1}>
+      <Box flexDirection="column" flexGrow={1}>
         {showCode ? (
-          <Box flexDirection="column" borderStyle="round" borderColor={appTokens.colors.borderSubtle} paddingX={1}>
-            <Text bold color={appTokens.colors.warning}>openui-lang Source ({current.title}):</Text>
-            {current.code.split('\n').map((line, li) => (
-              <Text key={li} color={appTokens.colors.textPrimary}>{line}</Text>
-            ))}
-          </Box>
+          <Card title={`openui-lang Source (${current.title})`} meta={current.source ?? 'starter'} width={innerWidth} tokens={appTokens}>
+            <CodeBlock code={current.code} language="openui-lang" showLineNumbers highlightLines={errorLines} />
+          </Card>
         ) : (
           <Box flexDirection="column">
             {parsed.root ? (
@@ -118,18 +117,34 @@ export const GenUIPanel: React.FC<GenUIPanelProps> = ({ width, height, isActive 
                 actionDispatcher={dispatcher}
               />
             ) : (
-              <Text color={appTokens.colors.error}>Failed to render GenUI element tree</Text>
+              <Card title="GenUI Parse Error" width={innerWidth} tokens={appTokens}>
+                <StatusPill tone="error" label="Failed to render GenUI element tree" tokens={appTokens} />
+              </Card>
             )}
           </Box>
         )}
+
+        {diagnostics.length > 0 ? (
+          <Box marginTop={1}>
+            <Card title="Diagnostics" meta={`${diagnostics.length}`} width={innerWidth} tokens={appTokens}>
+              {diagnostics.map((d, idx) => (
+                <StatusPill key={idx} tone="warning" label={d} tokens={appTokens} />
+              ))}
+            </Card>
+          </Box>
+        ) : null}
       </Box>
 
-      {/* Action status notification */}
-      {actionLog ? (
-        <Box borderStyle="single" borderColor={appTokens.colors.success} paddingX={1} marginTop={1}>
-          <Text color={appTokens.colors.success} bold>Action Event: </Text>
-          <Text color={appTokens.colors.textPrimary}>{actionLog}</Text>
-        </Box>
+      {actionLog.length > 0 ? (
+        <Card title="Action Audit Log" meta={`${actionLog.length}/5`} width={innerWidth} tokens={appTokens}>
+          {actionLog.map((e, i) => (
+            <Box key={`${e.ts}-${i}`} flexDirection="row" gap={1}>
+              <Text color={appTokens.colors.textMuted}>{e.ts}</Text>
+              <StatusPill tone={e.allowed ? 'success' : 'error'} label={e.allowed ? `allowed:${e.action}` : `denied:${e.action}`} tokens={appTokens} />
+              <Text color={appTokens.colors.textMuted}>{e.detail.slice(0, Math.max(12, innerWidth - 36))}</Text>
+            </Box>
+          ))}
+        </Card>
       ) : null}
     </Box>
   );

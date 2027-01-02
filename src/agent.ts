@@ -26,7 +26,7 @@ import { saveSession, appendToConversationLog } from './session.js';
 import { effectiveChoice, isDangerousTool } from './transcript/elicitation-policy.js';
 import type { ElicitationChoice } from './transcript/types.js';
 import { resolve } from 'node:path';
-import { existsSync, readFileSync, appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, appendFileSync, mkdirSync, writeFileSync, readdirSync, statSync, unlinkSync, chmodSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
 export interface AgentRunOptions {
@@ -109,14 +109,32 @@ const APPROVAL_TIMEOUT_MS = 5 * 60_000;
 const ARTIFACTS_DIR = '.agent/artifacts';
 const APPROVAL_AUDIT_LOG = '.agent/logs/approvals.jsonl';
 
+const MAX_ARTIFACTS = 64;
+
+function pruneArtifacts(dir: string): void {
+  const entries = readdirSync(dir)
+    .map((name) => {
+      const full = resolve(dir, name);
+      return { full, mtimeMs: statSync(full).mtimeMs };
+    })
+    .sort((a, b) => a.mtimeMs - b.mtimeMs);
+  const excess = entries.length - MAX_ARTIFACTS;
+  for (let i = 0; i < excess; i++) {
+    unlinkSync(entries[i]!.full);
+  }
+}
+
 export function persistArtifact(name: string, content: string): string | undefined {
   if (content.length <= 3500) return undefined;
   try {
     const dir = resolve(process.cwd(), ARTIFACTS_DIR);
-    mkdirSync(dir, { recursive: true });
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    chmodSync(dir, 0o700);
     const file = `${Date.now().toString(36)}-${name.replace(/[^A-Za-z0-9_-]/g, '_')}-${randomUUID().slice(0, 6)}.txt`;
     const full = resolve(dir, file);
-    writeFileSync(full, content, 'utf8');
+    writeFileSync(full, redactText(content), { encoding: 'utf8', mode: 0o600 });
+    chmodSync(full, 0o600);
+    pruneArtifacts(dir);
     return `${ARTIFACTS_DIR}/${file}`;
   } catch {
     return undefined;
@@ -126,9 +144,12 @@ export function persistArtifact(name: string, content: string): string | undefin
 function recordApprovalAudit(entry: { tool: string; choice: ElicitationChoice; args: unknown; reason?: string }): void {
   try {
     const full = resolve(process.cwd(), APPROVAL_AUDIT_LOG);
-    mkdirSync(resolve(full, '..'), { recursive: true });
+    const logDir = resolve(full, '..');
+    mkdirSync(logDir, { recursive: true, mode: 0o700 });
+    chmodSync(logDir, 0o700);
     const record = { ts: new Date().toISOString(), tool: entry.tool, choice: entry.choice, reason: entry.reason, args: redactValue(entry.args) };
-    appendFileSync(full, `${JSON.stringify(record)}\n`, 'utf8');
+    appendFileSync(full, `${JSON.stringify(record)}\n`, { encoding: 'utf8', mode: 0o600 });
+    chmodSync(full, 0o600);
   } catch {
     // Non-fatal audit failure; runtime decision still applies.
   }
@@ -163,7 +184,18 @@ async function executeToolCalls(
   const results: ChatMessage[] = [];
   for (const tc of toolCalls) {
     const name = normalizeToolName(tc.function.name);
-    const args = typeof tc.function.arguments === 'string' ? safeParse(tc.function.arguments) : tc.function.arguments;
+    const rawArgs = tc.function.arguments;
+    const parsedArgs = typeof rawArgs === 'string' ? safeParseArgs(rawArgs) : null;
+    if (typeof rawArgs === 'string' && parsedArgs && !parsedArgs.ok) {
+      const parseError = JSON.stringify({ ok: false, error: 'invalid_tool_args', tool: name, message: parsedArgs.error });
+      log.warn('tool_args_parse_failed', { tool: name, err: parsedArgs.error });
+      results.push({ tool_call_id: tc.id, role: 'tool', content: parseError });
+      opts.onToolResult?.(name, parseError, false);
+      continue;
+    }
+    const args = typeof rawArgs === 'string'
+      ? (parsedArgs as { ok: true; value: Record<string, unknown> }).value
+      : (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {});
     opts.onToolCall?.(name, args);
     metrics.incToolCall();
     const blocked = ledger.beforeExecute(name, args);
@@ -218,8 +250,20 @@ async function executeToolCalls(
   return results;
 }
 
-function safeParse(s: string): any {
-  try { return JSON.parse(s); } catch { return s; }
+type ToolArgsParse =
+  | { ok: true; value: Record<string, unknown> }
+  | { ok: false; error: string };
+
+function safeParseArgs(s: string): ToolArgsParse {
+  try {
+    const v = JSON.parse(s);
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      return { ok: true, value: v as Record<string, unknown> };
+    }
+    return { ok: false, error: 'Tool arguments must be a JSON object.' };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || 'Invalid JSON tool arguments.' };
+  }
 }
 
 const TRIVIAL_PROMPT_RE = /^(hi|hello|hey|yo|thanks?|thank you|ok|okay|ping|test|bye|gm|gn)[!.?\s]*$/i;

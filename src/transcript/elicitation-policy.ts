@@ -46,11 +46,26 @@ export const DANGEROUS_TOOLS = new Set([
   'text_to_speech',
 ]);
 
+export const SAFE_READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  'calculator',
+  'read_files',
+  'read_file',
+  'list_tree',
+  'grep',
+  'glob',
+  'list_skills',
+  'read_skill',
+  'list_tasks',
+  'web_search',
+  'web_fetch',
+  'render_ui',
+  'search_embeddings',
+  'analyze_image',
+]);
+
 export function isDangerousTool(name: string): boolean {
-  // Exact match first
-  if (DANGEROUS_TOOLS.has(name)) return true;
-  // Heuristic: names containing write/delete/edit/run/clone/install are dangerous
-  const lower = name.toLowerCase();
-  return /\b(write|delete|edit|run|clone|install|remove|execute|shred|chmod|chown)\b/i.test(lower)
-    || /\b(bash|sh|exec|cmd|rm)\b/i.test(lower);
+  if (DANGEROUS_TOOLS.has(name) || ALWAYS_CONFIRM_TOOLS.has(name)) return true;
+  if (SAFE_READ_ONLY_TOOLS.has(name)) return false;
+  // Fail closed: unknown tools require confirmation until explicitly classified read-only.
+  return true;
 }

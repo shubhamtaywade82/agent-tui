@@ -4,6 +4,7 @@ import {
   ALWAYS_CONFIRM_TOOLS,
   canRememberForSession,
   effectiveChoice,
+  isDangerousTool,
 } from '../src/transcript/elicitation-policy.js';
 
 test('shell, code and destructive file tools can never be approved for the session', () => {
@@ -30,4 +31,12 @@ test('allow_once and deny are never changed by the policy', () => {
     assert.equal(effectiveChoice(tool, 'allow_once'), 'allow_once');
     assert.equal(effectiveChoice(tool, 'deny'), 'deny');
   }
+});
+
+test('isDangerousTool fails closed for unknown tools and allows explicit read-only tools', () => {
+  assert.equal(isDangerousTool('read_files'), false);
+  assert.equal(isDangerousTool('calculator'), false);
+  assert.equal(isDangerousTool('list_tree'), false);
+  assert.equal(isDangerousTool('custom_unknown_mutation'), true);
+  assert.equal(isDangerousTool('mystery_tool'), true);
 });
