@@ -60,13 +60,21 @@ class TaskRuntime {
     return task ? { ...task } : undefined;
   }
 
-  addTask(input: Pick<Task, 'id' | 'title' | 'objective'>): void {
+  addTask(input: Pick<Task, 'id' | 'title' | 'objective'> & { dependencies?: string[] }): void {
     if (this.tasks.some((task) => task.id === input.id)) {
       throw new Error(`Task already exists: ${input.id}`);
     }
     this.tasks.push({
-      ...input, status: 'pending', attempts: 0, maxAttempts: 3,
-      targetFiles: [], acceptanceCriteria: [], verificationCommands: [], dependencies: [],
+      id: input.id,
+      title: input.title,
+      objective: input.objective,
+      status: 'pending',
+      attempts: 0,
+      maxAttempts: 3,
+      targetFiles: [],
+      acceptanceCriteria: [],
+      verificationCommands: [],
+      dependencies: [...(input.dependencies ?? [])],
     });
     this.save();
   }
@@ -171,11 +179,7 @@ export const createTaskTool = defineTool({
   execute: async ({ id, title, objective, dependencies }) => {
     const rt = getTaskRuntime();
     try {
-      rt.addTask({ id, title, objective });
-      if (dependencies?.length) {
-        const task = rt.getTask(id);
-        if (task) task.dependencies = dependencies;
-      }
+      rt.addTask({ id, title, objective, dependencies });
       return `Task "${id}" added to plan.`;
     } catch (err: any) {
       return `Error creating task: ${err.message}`;

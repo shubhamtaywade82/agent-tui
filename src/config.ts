@@ -313,7 +313,7 @@ export function loadConfig(): AgentConfig {
     maxIterations: envInt('AGENT_MAX_ITERATIONS', 12),
     wallTimeMs: envInt('AGENT_WALL_TIME_MS', 120_000),
     contextBudget: envInt('AGENT_CONTEXT_BUDGET', 12000),
-    numCtx: envInt('AGENT_NUM_CTX', 32768),
+    numCtx: envInt('AGENT_NUM_CTX', (env('AGENT_PROVIDER', 'ollama') === 'ollama') ? 32768 : 131072),
     contextReserve: envInt('AGENT_CONTEXT_RESERVE', 4096),
     toolRepeatLimit: envInt('AGENT_TOOL_REPEAT_LIMIT', 2),
     temperature: Number(env('AGENT_TEMPERATURE', '0.7')),

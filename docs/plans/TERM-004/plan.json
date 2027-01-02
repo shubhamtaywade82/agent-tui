@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "featureId": "TERM-004",
+  "title": "Replace TERM-003 Placeholders with Real P3 Observatory Implementation",
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "title": "Implement honest Observatory telemetry helpers and cost-cap classifier",
+      "description": "Replace src/components/observatory/telemetry.ts with honest summarizeVram (no 4GB/8GB denominator), formatPoolWindow (live/unavailable/no_data + mini bars), renderMiniBar, classifyCostCap(capUsd, isLocalZeroCost), and pushHistorySample, with real assertions in test/observatory-telemetry.test.ts.",
+      "type": "feature",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-001", "ACC-002"],
+      "likelyFiles": [
+        "src/components/observatory/telemetry.ts",
+        "test/observatory-telemetry.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/observatory-telemetry.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "s",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-002",
+      "title": "Rebuild StatusBar as real Observatory view with gated polling",
+      "description": "Rebuild src/components/StatusBar.tsx using MetricTile/StatusPill/Card/Sparkline/Divider, remove duplicate WorkersPanel and fabricated maxVramGB, render OpenCode pool window bars and explicit unavailable state, mark estimated tokens with ~, and gate polling on isActive. Replace placeholder test/observatory-view.test.tsx with real render/contract assertions.",
+      "type": "feature",
+      "dependencies": ["TASK-001"],
+      "acceptanceCriteria": ["ACC-003"],
+      "likelyFiles": [
+        "src/components/StatusBar.tsx",
+        "test/observatory-view.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/observatory-view.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "m",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-003",
+      "title": "Gate WorkersPanel polling on isActive and wire from App.tsx",
+      "description": "Add isActive?: boolean (default true) gating to src/components/WorkersPanel.tsx, pass isActive={activeTab === 'system'} to StatusBar in src/App.tsx, and replace placeholder test/workers-panel.test.tsx with real tests.",
+      "type": "feature",
+      "dependencies": ["TASK-002"],
+      "acceptanceCriteria": ["ACC-004", "ACC-005"],
+      "likelyFiles": [
+        "src/components/WorkersPanel.tsx",
+        "src/App.tsx",
+        "test/workers-panel.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/workers-panel.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "xs",
+      "risk": "low",
+      "tdd": { "required": true }
+    }
+  ],
+  "edges": [
+    { "from": "TASK-001", "to": "TASK-002", "reason": "Observatory view consumes telemetry helpers" },
+    { "from": "TASK-002", "to": "TASK-003", "reason": "App wires isActive into upgraded StatusBar and WorkersPanel" }
+  ],
+  "verticalSlices": [
+    ["TASK-001", "TASK-002", "TASK-003"]
+  ]
+}

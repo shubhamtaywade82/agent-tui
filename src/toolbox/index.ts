@@ -19,6 +19,8 @@ import { subagentTools } from './subagents.js';
 import { verifyTools } from './verify.js';
 import { generatePlanTool } from './plan.js';
 import { classifyIntentTool } from './intent.js';
+import { orchestrateTool } from './orchestrate.js';
+import { brainTool } from './brain.js';
 import { calculator, listSkillsTool, readSkillTool, MCP_SERVERS, registerMcp, connectMcpServer, closeMcpServers } from '../tools.js';
 
 export { closeMcpServers };
@@ -47,6 +49,8 @@ export const allLocalTools = [
   ...verifyTools,
   generatePlanTool,
   classifyIntentTool,
+  orchestrateTool,
+  brainTool,
 ];
 
 const activeMcpClients: any[] = [];

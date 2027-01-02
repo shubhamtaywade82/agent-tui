@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "featureId": "SEC-001",
+  "title": "Hardening — Redacted/Bounded 0600 Artifacts, Fail-Closed Tool Policy & Config Perms",
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "title": "Redact, chmod 0600/0700, and cap persisted artifacts in src/agent.ts",
+      "description": "Export persistArtifact() (or testable helper) with redactText() before write, 0o700 dir and 0o600 file permissions, MAX_ARTIFACTS=64 oldest-first pruning, and 0o600 on APPROVAL_AUDIT_LOG.",
+      "type": "feature",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-001"],
+      "likelyFiles": [
+        "src/agent.ts",
+        "test/artifact-security.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/artifact-security.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "s",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-002",
+      "title": "Add fail-closed SAFE_READ_ONLY_TOOLS allowlist to isDangerousTool",
+      "description": "Add SAFE_READ_ONLY_TOOLS in src/transcript/elicitation-policy.ts so isDangerousTool() fails closed (returns true) for unknown tools not explicitly allowlisted as read-only.",
+      "type": "feature",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-002"],
+      "likelyFiles": [
+        "src/transcript/elicitation-policy.ts",
+        "test/elicitation-policy.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/elicitation-policy.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "xs",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-003",
+      "title": "Enforce 0o600 permissions in saveUserConfig",
+      "description": "Ensure saveUserConfig() in src/tools.ts writes config JSON with mode 0o600 (and chmods existing file to 0o600).",
+      "type": "feature",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-003", "ACC-004"],
+      "likelyFiles": [
+        "src/tools.ts",
+        "test/config-perms.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/config-perms.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "xs",
+      "risk": "low",
+      "tdd": { "required": true }
+    }
+  ],
+  "edges": [],
+  "verticalSlices": [
+    ["TASK-001", "TASK-002", "TASK-003"]
+  ]
+}

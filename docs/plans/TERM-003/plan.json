@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "featureId": "TERM-003",
+  "title": "P3 Observatory Dashboard, Honest VRAM/Pool Telemetry & Polling Gating",
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "title": "Add pure Observatory telemetry helpers and cost-cap classifier",
+      "description": "Create src/components/observatory/telemetry.ts with summarizeVram, formatPoolWindow, renderMiniBar, classifyCostCap (local $0/tok vs metered cloud UNBOUNDED), and pushHistorySample ring-buffer helper.",
+      "type": "feature",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-001", "ACC-002"],
+      "likelyFiles": [
+        "src/components/observatory/telemetry.ts",
+        "test/observatory-telemetry.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/observatory-telemetry.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "s",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-002",
+      "title": "Rebuild StatusBar as honest Observatory view with gated polling",
+      "description": "Upgrade src/components/StatusBar.tsx to remove duplicate WorkersPanel, remove fabricated maxVramGB (4GB/8GB), use MetricTile/StatusPill/Card/Sparkline/Divider, render OpenCode pool window bars and explicit unavailable state, label estimated session tokens, and gate ps()/usage() polling on isActive.",
+      "type": "feature",
+      "dependencies": ["TASK-001"],
+      "acceptanceCriteria": ["ACC-003"],
+      "likelyFiles": [
+        "src/components/StatusBar.tsx",
+        "test/observatory-view.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/observatory-view.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "m",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-003",
+      "title": "Gate WorkersPanel polling on isActive and wire from App.tsx",
+      "description": "Add isActive?: boolean (default true) to src/components/WorkersPanel.tsx to pause the 1s interval when hidden, and pass isActive={activeTab === 'system'} to StatusBar in src/App.tsx.",
+      "type": "feature",
+      "dependencies": ["TASK-002"],
+      "acceptanceCriteria": ["ACC-004", "ACC-005"],
+      "likelyFiles": [
+        "src/components/WorkersPanel.tsx",
+        "src/App.tsx",
+        "test/workers-panel.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/workers-panel.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "xs",
+      "risk": "low",
+      "tdd": { "required": true }
+    }
+  ],
+  "edges": [
+    { "from": "TASK-001", "to": "TASK-002", "reason": "Observatory view consumes telemetry helpers" },
+    { "from": "TASK-002", "to": "TASK-003", "reason": "App passes isActive into upgraded StatusBar/WorkersPanel" }
+  ],
+  "verticalSlices": [
+    ["TASK-001", "TASK-002", "TASK-003"]
+  ]
+}

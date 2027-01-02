@@ -1,154 +1,99 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Text } from '@nemesis-oss/termina-core';
-import { getHealth, getGoal, listGoals, listRuns, supervisorBaseUrl } from '../cli-supervisor.js';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Box, Text, useInput } from '@nemesis-oss/termina-core';
+import { Divider } from '@nemesis-oss/termina-ui';
+import {
+  createSupervisorTelemetrySource,
+  type RuntimeTelemetrySnapshot,
+  type RuntimeTelemetrySource,
+  type TelemetrySection,
+} from '../runtime/telemetry-source.js';
+import { getTaskRuntime } from '../tasks.js';
+import { cancelWorker, listActiveWorkers } from '../toolbox/subagents.js';
+import { appTokens } from '../theme.js';
+import { Card, StatusPill, type PillTone } from './primitives/index.js';
+import { AgentGraphView, MissionsView, type MissionTaskItem } from './operations/index.js';
 
 interface SupervisorPanelProps {
   width: number;
   height: number;
   theme?: any;
-  /** Only poll + render when the tab is visible. */
   isActive?: boolean;
-  /** Refresh interval in ms. Default 5_000. */
   pollMs?: number;
+  source?: RuntimeTelemetrySource;
 }
 
-interface HealthState {
-  ok: boolean;
-  retrievalMode?: string;
-  runCap: string;
-  goalCap: string;
-}
+type SubView = 'overview' | 'missions' | 'graph';
 
-interface RunRow {
-  runId: string;
-  status: string;
-  intent?: string;
-  updatedAt: string;
-}
+const SUB_VIEWS: ReadonlyArray<{ key: SubView; label: string }> = [
+  { key: 'overview', label: 'Overview' },
+  { key: 'missions', label: 'Missions' },
+  { key: 'graph', label: 'Graph' },
+];
 
-interface GoalRow {
-  goalId: string;
-  status: string;
-  title: string;
-  taskCount?: number;
-}
-
-interface PanelState {
-  health: HealthState | null;
-  runs: RunRow[];
-  goals: GoalRow[];
-  error: string | null;
-  loading: boolean;
-}
-
-const STATUS_COLORS: Record<string, string> = {
-  COMPLETED: 'green',
-  SUCCEEDED: 'green',
-  FAILED: 'red',
-  ESCALATED: 'yellow',
-  RETRYING: 'yellow',
-  RUNNING: 'cyan',
-  ACTIVE: 'cyan',
-  BLOCKED: 'magenta',
-  PENDING: 'gray',
-  CANCELLED: 'gray',
-};
-
-function statusColor(status: string): string {
-  return STATUS_COLORS[status] ?? 'white';
+function statusTone(status: string): PillTone {
+  if (status === 'COMPLETED' || status === 'SUCCEEDED') return 'success';
+  if (status === 'FAILED') return 'error';
+  if (status === 'ESCALATED' || status === 'RETRYING' || status === 'BLOCKED') return 'warning';
+  if (status === 'RUNNING' || status === 'ACTIVE') return 'active';
+  return 'queued';
 }
 
 function truncateMiddle(s: string, max: number): string {
   if (s.length <= max) return s;
-  const half = Math.floor((max - 1) / 2);
+  const half = Math.max(2, Math.floor((max - 1) / 2));
   return `${s.slice(0, half)}…${s.slice(-half)}`;
 }
 
-/**
- * Supervisor status panel — surfaces the Agentic Supervisor's health,
- * recent runs, and goal chains as a TUI tab.
- *
- * This panel is read-only: it polls the supervisor's HTTP API (the same
- * endpoints `agent-tui supervisor health/runs/goals` uses). Writes (create
- * goal, advance chain) stay on the CLI/HTTP surface.
- *
- * When the supervisor is not running the panel shows a hint instead of
- * erroring — the rest of the TUI is unaffected.
- */
+function renderSectionNotice<T>(section: TelemetrySection<T>, label: string): React.ReactElement | null {
+  if (section.state === 'auth_error') {
+    return (
+      <StatusPill
+        tone="warning"
+        label={`${label}: unauthorized — set SUPERVISOR_API_KEY`}
+        tokens={appTokens}
+      />
+    );
+  }
+  if (section.state === 'error') {
+    return (
+      <StatusPill
+        tone="error"
+        label={`${label}: error (${section.message ?? 'unknown'})`}
+        tokens={appTokens}
+      />
+    );
+  }
+  return null;
+}
+
 export const SupervisorPanel: React.FC<SupervisorPanelProps> = ({
   width,
   height,
   isActive = true,
   pollMs = 5_000,
+  source: injectedSource,
 }) => {
-  const [state, setState] = useState<PanelState>({
-    health: null,
-    runs: [],
-    goals: [],
-    error: null,
-    loading: true,
-  });
+  const source = useMemo(() => injectedSource ?? createSupervisorTelemetrySource(), [injectedSource]);
+  const [subView, setSubView] = useState<SubView>('overview');
+  const [snapshot, setSnapshot] = useState<RuntimeTelemetrySnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [workers, setWorkers] = useState(() => listActiveWorkers());
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
+    setWorkers(listActiveWorkers());
     try {
-      // Health is cheap and unauthenticated; use it as the liveness probe.
-      const h = await getHealth();
-      const health: HealthState = {
-        ok: h.ok,
-        retrievalMode: h.retrievalMode,
-        runCap: h.costBudget
-          ? Number.isFinite(h.costBudget.maxCostPerRunUsd)
-            ? `$${h.costBudget.maxCostPerRunUsd}`
-            : '∞'
-          : '∞',
-        goalCap: h.costBudget
-          ? Number.isFinite(h.costBudget.maxCostPerGoalUsd)
-            ? `$${h.costBudget.maxCostPerGoalUsd}`
-            : '∞'
-          : '∞',
-      };
-
-      // Runs + goals need auth when the supervisor binds non-loopback —
-      // degrade gracefully if the key is missing.
-      let runs: RunRow[] = [];
-      let goals: GoalRow[] = [];
-      try {
-        const r = await listRuns(8);
-        runs = r.runs.map((run) => ({
-          runId: run.runId,
-          status: run.status,
-          intent: run.intent,
-          updatedAt: run.updatedAt,
-        }));
-      } catch {
-        runs = [];
-      }
-      try {
-        const g = await listGoals(8);
-        goals = g.goals.map((goal) => ({
-          goalId: goal.goalId,
-          status: goal.status,
-          title: goal.title,
-          taskCount: goal.taskCount,
-        }));
-      } catch {
-        goals = [];
-      }
-
-      setState({ health, runs, goals, error: null, loading: false });
+      const next = await source.snapshot();
+      setSnapshot(next);
+      setError(null);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setState((prev) => ({
-        ...prev,
-        health: null,
-        runs: [],
-        goals: [],
-        error: msg,
-        loading: false,
-      }));
+      setSnapshot(null);
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
     }
-  }, []);
+  }, [source]);
 
   useEffect(() => {
     if (!isActive) {
@@ -164,95 +109,161 @@ export const SupervisorPanel: React.FC<SupervisorPanelProps> = ({
     };
   }, [isActive, pollMs, refresh]);
 
+  useInput(
+    (input) => {
+      if (input === '1') setSubView('overview');
+      else if (input === '2') setSubView('missions');
+      else if (input === '3') setSubView('graph');
+    },
+    { isActive },
+  );
+
+  const localTasks = useMemo<MissionTaskItem[]>(() => {
+    try {
+      return getTaskRuntime().listTasks().map((t) => ({
+        id: t.id,
+        title: t.title,
+        status: t.status,
+        attempts: t.attempts,
+        maxAttempts: t.maxAttempts,
+        dependencies: t.dependencies,
+      }));
+    } catch {
+      return [];
+    }
+  }, [snapshot, workers, subView]);
+
   const inner = Math.max(4, height - 2);
+  const contentWidth = Math.max(24, width - 2);
 
-  if (state.loading && !state.health) {
+  const renderHeader = () => (
+    <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+      <Box flexDirection="row" gap={2}>
+        <Text bold color={appTokens.colors.primary}>SUPERVISOR</Text>
+        {SUB_VIEWS.map((v, i) => (
+          <Box key={v.key} onClick={() => setSubView(v.key)}>
+            <Text
+              bold={subView === v.key}
+              color={subView === v.key ? appTokens.colors.secondary : appTokens.colors.textMuted}
+            >
+              {`[${i + 1}] ${v.label}`}
+            </Text>
+          </Box>
+        ))}
+      </Box>
+      <Text color={appTokens.colors.textMuted}>{source.endpoint}</Text>
+    </Box>
+  );
+
+  if (subView === 'missions') {
     return (
-      <Box width={width} height={inner} flexDirection="column" paddingX={1}>
-        <Text dimColor>connecting to supervisor…</Text>
+      <Box width={width} height={inner} flexDirection="column" paddingX={1} gap={1}>
+        {renderHeader()}
+        <MissionsView tasks={localTasks} width={contentWidth} tokens={appTokens} />
       </Box>
     );
   }
 
-  if (state.error && !state.health) {
+  if (subView === 'graph') {
     return (
-      <Box width={width} height={inner} flexDirection="column" paddingX={1}>
-        <Text color="red" bold>
-          ✗ supervisor unreachable
-        </Text>
-        <Text dimColor>{supervisorBaseUrl()}</Text>
-        <Text> </Text>
-        <Text dimColor>{truncateMiddle(state.error, Math.max(20, width - 4))}</Text>
-        <Text> </Text>
-        <Text>Start it with:</Text>
-        <Text color="cyan">  npm run supervisor:serve</Text>
-        <Text dimColor>  (or: agent-tui supervisor serve)</Text>
-        <Text> </Text>
-        <Text dimColor>
-          Setup guide: docs/supervisor/usage.md — supports Ollama, vLLM,
-        </Text>
-        <Text dimColor>  OpenAI, Anthropic, and Gemini backends.</Text>
+      <Box width={width} height={inner} flexDirection="column" paddingX={1} gap={1}>
+        {renderHeader()}
+        <AgentGraphView
+          workers={workers}
+          width={contentWidth}
+          isActive={isActive && subView === 'graph'}
+          onCancelWorker={(id) => {
+            cancelWorker(id);
+            setWorkers(listActiveWorkers());
+          }}
+          tokens={appTokens}
+        />
       </Box>
     );
   }
 
-  const h = state.health;
+  if (loading && !snapshot) {
+    return (
+      <Box width={width} height={inner} flexDirection="column" paddingX={1} gap={1}>
+        {renderHeader()}
+        <StatusPill tone="active" label="connecting to supervisor…" tokens={appTokens} />
+      </Box>
+    );
+  }
+
+  if (error && !snapshot) {
+    return (
+      <Box width={width} height={inner} flexDirection="column" paddingX={1} gap={1}>
+        {renderHeader()}
+        <Card title="Supervisor Unreachable" meta={source.endpoint} width={contentWidth} tokens={appTokens}>
+          <StatusPill tone="error" label={truncateMiddle(error, Math.max(20, contentWidth - 6))} tokens={appTokens} />
+          <Text color={appTokens.colors.textMuted}>Start with: npm run supervisor:serve</Text>
+          <Text color={appTokens.colors.textMuted}>Local Missions [2] and Agent Graph [3] remain available.</Text>
+        </Card>
+      </Box>
+    );
+  }
+
+  const snap = snapshot!;
+  const runCapTone = snap.runCap.mode === 'unbounded_warning' ? 'warning' : 'success';
+  const goalCapTone = snap.goalCap.mode === 'unbounded_warning' ? 'warning' : 'success';
+  const metrics = snap.metrics.data;
+
   return (
-    <Box width={width} height={inner} flexDirection="column" paddingX={1}>
-      <Text bold color="cyan">
-        ⚡ Agentic Supervisor{' '}
-      </Text>
-      <Text dimColor>  {supervisorBaseUrl()}</Text>
-      <Text> </Text>
+    <Box width={width} height={inner} flexDirection="column" paddingX={1} gap={1}>
+      {renderHeader()}
+      <Box flexDirection="row" gap={2} flexWrap="wrap">
+        <StatusPill
+          tone={snap.healthy ? 'success' : 'error'}
+          label={snap.healthy ? 'healthy' : 'down'}
+          tokens={appTokens}
+        />
+        <Text color={appTokens.colors.textMuted}>{`retrieval: ${snap.retrievalMode ?? '—'}`}</Text>
+        <StatusPill tone={runCapTone} label={`run ${snap.runCap.label}`} tokens={appTokens} />
+        <StatusPill tone={goalCapTone} label={`goal ${snap.goalCap.label}`} tokens={appTokens} />
+      </Box>
 
-      <Text>
-        <Text color={h?.ok ? 'green' : 'red'} bold>
-          {h?.ok ? '● healthy' : '○ down'}
+      {snap.metrics.state === 'ok' && metrics ? (
+        <Text color={appTokens.colors.textMuted}>
+          {`metrics: runs ${metrics.runsTotal} (ok ${metrics.runsSucceeded} / fail ${metrics.runsFailed}) · tools ${metrics.toolCallsTotal} (sim ${metrics.toolCallsSimulated}) · avg ${Math.round(metrics.latencyAvgMs)}ms`}
         </Text>
-        <Text dimColor>
-          {'  '}retrieval: {h?.retrievalMode ?? '—'}
-        </Text>
-        <Text dimColor>
-          {'  '}cost caps: run {h?.runCap ?? '—'} / goal {h?.goalCap ?? '—'}
-        </Text>
-      </Text>
-      <Text> </Text>
-
-      <Text bold>Recent runs ({state.runs.length})</Text>
-      {state.runs.length === 0 ? (
-        <Text dimColor>  (none yet)</Text>
       ) : (
-        state.runs.slice(0, 5).map((r) => (
-          <Box key={r.runId} flexDirection="row">
-            <Text color={statusColor(r.status)}>{'●'} </Text>
-            <Text dimColor>{truncateMiddle(r.runId, 12)} </Text>
-            <Text color={statusColor(r.status)}>{r.status.padEnd(12)}</Text>
-            <Text dimColor>{(r.intent ?? '-').padEnd(16)}</Text>
-            <Text dimColor>{r.updatedAt.slice(0, 19)}</Text>
-          </Box>
-        ))
+        renderSectionNotice(snap.metrics, 'metrics')
       )}
-      <Text> </Text>
 
-      <Text bold>Goal chains ({state.goals.length})</Text>
-      {state.goals.length === 0 ? (
-        <Text dimColor>  (none yet)</Text>
-      ) : (
-        state.goals.slice(0, 4).map((g) => (
-          <Box key={g.goalId} flexDirection="row">
-            <Text color={statusColor(g.status)}>{'●'} </Text>
-            <Text dimColor>{truncateMiddle(g.goalId, 12)} </Text>
-            <Text color={statusColor(g.status)}>{g.status.padEnd(10)}</Text>
-            <Text>{truncateMiddle(g.title, Math.max(10, width - 34))}</Text>
-            {g.taskCount !== undefined && <Text dimColor> ({g.taskCount} tasks)</Text>}
-          </Box>
-        ))
+      <Divider title={`Recent runs (${snap.runs.data.length})`} />
+      {renderSectionNotice(snap.runs, 'runs') ?? (
+        snap.runs.data.length === 0 ? (
+          <Text color={appTokens.colors.textMuted}>(none yet)</Text>
+        ) : (
+          snap.runs.data.slice(0, 5).map((r) => (
+            <Box key={r.runId} flexDirection="row" gap={1}>
+              <StatusPill tone={statusTone(r.status)} label={r.status.padEnd(10)} tokens={appTokens} />
+              <Text color={appTokens.colors.textMuted}>{truncateMiddle(r.runId, 12)}</Text>
+              <Text color={appTokens.colors.textPrimary}>{(r.intent ?? '-').padEnd(14)}</Text>
+              <Text color={appTokens.colors.textMuted}>{r.updatedAt.slice(0, 19)}</Text>
+            </Box>
+          ))
+        )
       )}
-      <Text> </Text>
-      <Text dimColor>
-        CLI: agent-tui supervisor runs list · goals list · health — refresh every{' '}
-        {Math.round(pollMs / 1000)}s
-      </Text>
+
+      <Divider title={`Goal chains (${snap.goals.data.length})`} />
+      {renderSectionNotice(snap.goals, 'goals') ?? (
+        snap.goals.data.length === 0 ? (
+          <Text color={appTokens.colors.textMuted}>(none yet)</Text>
+        ) : (
+          snap.goals.data.slice(0, 4).map((g) => (
+            <Box key={g.goalId} flexDirection="row" gap={1}>
+              <StatusPill tone={statusTone(g.status)} label={g.status.padEnd(8)} tokens={appTokens} />
+              <Text color={appTokens.colors.textMuted}>{truncateMiddle(g.goalId, 12)}</Text>
+              <Text color={appTokens.colors.textPrimary}>{truncateMiddle(g.title, Math.max(12, contentWidth - 36))}</Text>
+              {g.taskCount !== undefined ? (
+                <Text color={appTokens.colors.textMuted}>{`(${g.taskCount} tasks)`}</Text>
+              ) : null}
+            </Box>
+          ))
+        )
+      )}
     </Box>
   );
 };

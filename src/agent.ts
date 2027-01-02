@@ -109,7 +109,7 @@ const APPROVAL_TIMEOUT_MS = 5 * 60_000;
 const ARTIFACTS_DIR = '.agent/artifacts';
 const APPROVAL_AUDIT_LOG = '.agent/logs/approvals.jsonl';
 
-function persistArtifact(name: string, content: string): string | undefined {
+export function persistArtifact(name: string, content: string): string | undefined {
   if (content.length <= 3500) return undefined;
   try {
     const dir = resolve(process.cwd(), ARTIFACTS_DIR);
@@ -407,7 +407,9 @@ export async function runAgent(
             { onToken: (d) => { opts.onPhase?.('responding'); opts.onToken?.(d); } },
           );
       finalContent = synth.content;
-      messages.push({ role: 'assistant', content: synth.content });
+      const synthMsg: ChatMessage = { role: 'assistant', content: synth.content, model: lastModel };
+      messages.push(synthMsg);
+      opts.onAssistantMessage?.(synthMsg);
     }
 
     appendToConversationLog('assistant', finalContent);

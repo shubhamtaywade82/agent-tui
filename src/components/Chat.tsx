@@ -400,7 +400,7 @@ const Chat: React.FC<ChatProps> = ({
         // execution and ask the user for confirmation before proceeding.
         // The TranscriptView shows clickable Allow/Deny buttons; the
         // engine awaits the response here.
-        if (isDangerousTool(name)) {
+        if (isDangerousTool(name) && !autoMode) {
           const promptText = `Allow ${name}(${JSON.stringify(args).slice(0, 60)}${JSON.stringify(args).length > 60 ? '…' : ''})?`;
           const choice = await requestElicitation(name, args, promptText);
           if (choice === 'deny') {
@@ -794,7 +794,7 @@ const Chat: React.FC<ChatProps> = ({
               }
             }
           },
-          onPhase: (p) => { if (p !== 'done') setPhase(p); },
+          onPhase: (p) => { if (p === 'done') setPhase('idle'); else setPhase(p); },
           onModelRoute: (m, reason) => show(`Model route: ${m} (${reason})`, 'info', 2500),
           onToolCall: (name, args) => {
             flushStreamBuffer();
@@ -813,7 +813,7 @@ const Chat: React.FC<ChatProps> = ({
             setStreamedThinking('');
             setStreamedContent('');
           },
-          onApproveTool: (name, args) => requestInlineApproval(name, args),
+          onApproveTool: autoMode ? async () => 'allow_session' : (name, args) => requestInlineApproval(name, args),
         });
         if (transcriptAsstId !== null) { transcriptCb.finish(transcriptAsstId); transcriptAsstId = null; }
         sessionIdRef.current = result.sessionId ?? sessionIdRef.current;

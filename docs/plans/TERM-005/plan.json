@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "featureId": "TERM-005",
+  "title": "P4 Task Dependencies Fix, RuntimeTelemetrySource, Missions/AgentGraph & Honest Supervisor",
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "title": "Fix dropped task dependencies persistence in src/tasks.ts",
+      "description": "Accept optional dependencies?: string[] in TaskRuntime.addTask() and pass dependencies directly from createTaskTool so dependencies persist atomically to tasks.json instead of mutating a shallow copy.",
+      "type": "bugfix",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-001"],
+      "likelyFiles": [
+        "src/tasks.ts",
+        "test/tasks-dependencies.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/tasks-dependencies.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "xs",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-002",
+      "title": "Add RuntimeTelemetrySource abstraction and Supervisor adapter",
+      "description": "Create src/runtime/telemetry-source.ts defining TelemetrySection<T>, RuntimeTelemetrySnapshot, RuntimeTelemetrySource, and createSupervisorTelemetrySource() wrapping cli-supervisor.ts without swallowing 401/403 errors into empty arrays.",
+      "type": "feature",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-002"],
+      "likelyFiles": [
+        "src/runtime/telemetry-source.ts",
+        "test/telemetry-source.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/telemetry-source.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "s",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-003",
+      "title": "Build MissionsView (Kanban/DAG) and AgentGraphView",
+      "description": "Create src/components/operations/MissionsView.tsx, AgentGraphView.tsx, and index.ts using Card, StatusPill, and appTokens to render real task columns/dependencies and live subagent worker hierarchy with zero invented edges.",
+      "type": "feature",
+      "dependencies": ["TASK-001", "TASK-002"],
+      "acceptanceCriteria": ["ACC-003"],
+      "likelyFiles": [
+        "src/components/operations/MissionsView.tsx",
+        "src/components/operations/AgentGraphView.tsx",
+        "src/components/operations/index.ts",
+        "test/operations-views.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/operations-views.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "m",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-004",
+      "title": "Upgrade SupervisorPanel to RuntimeTelemetrySource with honest caps, auth errors, and sub-views",
+      "description": "Update src/components/SupervisorPanel.tsx to consume RuntimeTelemetrySource, surface explicit 401/error states distinct from empty lists, flag UNBOUNDED budgets via StatusPill (never dimmed ∞), show metrics summary, and toggle Overview | Missions | Graph.",
+      "type": "feature",
+      "dependencies": ["TASK-002", "TASK-003"],
+      "acceptanceCriteria": ["ACC-004", "ACC-005"],
+      "likelyFiles": [
+        "src/components/SupervisorPanel.tsx",
+        "test/supervisor-panel.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/supervisor-panel.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "m",
+      "risk": "low",
+      "tdd": { "required": true }
+    }
+  ],
+  "edges": [
+    { "from": "TASK-001", "to": "TASK-003", "reason": "MissionsView displays persisted task dependencies" },
+    { "from": "TASK-002", "to": "TASK-003", "reason": "Operations views consume shared telemetry types" },
+    { "from": "TASK-002", "to": "TASK-004", "reason": "SupervisorPanel consumes RuntimeTelemetrySource" },
+    { "from": "TASK-003", "to": "TASK-004", "reason": "SupervisorPanel embeds MissionsView and AgentGraphView" }
+  ],
+  "verticalSlices": [
+    ["TASK-001", "TASK-002", "TASK-003", "TASK-004"]
+  ]
+}

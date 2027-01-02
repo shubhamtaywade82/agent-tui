@@ -8,6 +8,7 @@ import { cancelWorker, listActiveWorkers, type ActiveWorkerSnapshot } from '../t
 
 interface WorkersPanelProps {
   width: number;
+  isActive?: boolean;
 }
 
 const COLOR_BY_STATUS: Record<ActiveWorkerSnapshot['status'], string> = {
@@ -18,13 +19,15 @@ const COLOR_BY_STATUS: Record<ActiveWorkerSnapshot['status'], string> = {
   cancelled: 'yellow',
 };
 
-export const WorkersPanel: React.FC<WorkersPanelProps> = ({ width }) => {
+export const WorkersPanel: React.FC<WorkersPanelProps> = ({ width, isActive = true }) => {
   const [workers, setWorkers] = useState<ActiveWorkerSnapshot[]>(() => listActiveWorkers());
 
   useEffect(() => {
+    if (!isActive) return;
+    setWorkers(listActiveWorkers());
     const timer = setInterval(() => setWorkers(listActiveWorkers()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [isActive]);
 
   if (!workers.length) {
     return (

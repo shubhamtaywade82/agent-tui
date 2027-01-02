@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "featureId": "BUG-001",
+  "lockedAt": "2027-01-02T07:56:58.733Z",
+  "lockedBy": {
+    "kind": "agent"
+  },
+  "entries": [
+    {
+      "taskId": "TASK-001",
+      "criteria": [
+        "ACC-001",
+        "ACC-002"
+      ],
+      "criteriaHash": "72080d0df0009918184536dad6f4fc37e6ac6d29d68dee13bdc95defed76d249"
+    }
+  ],
+  "lockHash": "04172ae313132a2cf60cb8f65ead32b856b27734dd8e4be399b975b0922b60b9"
+}

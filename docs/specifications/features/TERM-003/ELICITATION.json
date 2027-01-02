@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "featureId": "TERM-003",
+  "answers": [
+    {
+      "questionId": "rollback",
+      "value": "revert-deploy",
+      "source": "assumption",
+      "answeredAt": "2027-01-02T07:39:58.404Z"
+    },
+    {
+      "questionId": "users",
+      "value": "Developers using Termina TUI",
+      "source": "assumption",
+      "answeredAt": "2027-01-02T07:40:25.640Z"
+    },
+    {
+      "questionId": "done",
+      "value": "Observatory view works with honest telemetry",
+      "source": "assumption",
+      "answeredAt": "2027-01-02T07:40:25.640Z"
+    },
+    {
+      "questionId": "api-compat",
+      "value": "no",
+      "source": "user",
+      "answeredAt": "2027-01-02T07:40:49.691Z"
+    },
+    {
+      "questionId": "latency-target",
+      "value": "none",
+      "source": "user",
+      "answeredAt": "2027-01-02T07:40:49.691Z"
+    },
+    {
+      "questionId": "react-state",
+      "value": "local-component",
+      "source": "user",
+      "answeredAt": "2027-01-02T07:40:49.691Z"
+    },
+    {
+      "questionId": "data-sensitivity",
+      "value": "internal",
+      "source": "user",
+      "answeredAt": "2027-01-02T07:42:04.293Z"
+    },
+    {
+      "questionId": "auth-change",
+      "value": "no",
+      "source": "user",
+      "answeredAt": "2027-01-02T07:42:04.294Z"
+    },
+    {
+      "questionId": "production-impact",
+      "value": "no",
+      "source": "user",
+      "answeredAt": "2027-01-02T07:42:04.294Z"
+    }
+  ]
+}

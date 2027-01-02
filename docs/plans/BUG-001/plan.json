@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "featureId": "BUG-001",
+  "title": "Emit onAssistantMessage After Max-Iteration Synthesis",
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "title": "Call opts.onAssistantMessage after fallback synthesis in src/agent.ts",
+      "description": "In src/agent.ts max-iteration synthesis branch, build synthMsg ({ role: 'assistant', content: synth.content, model: lastModel }), push it to messages, and invoke opts.onAssistantMessage?.(synthMsg). Add assertion-first regression test in test/agent-synthesis-callback.test.ts.",
+      "type": "bugfix",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-001", "ACC-002"],
+      "likelyFiles": [
+        "src/agent.ts",
+        "test/agent-synthesis-callback.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/agent-synthesis-callback.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "xs",
+      "risk": "low",
+      "tdd": { "required": true }
+    }
+  ],
+  "edges": [],
+  "verticalSlices": [
+    ["TASK-001"]
+  ]
+}

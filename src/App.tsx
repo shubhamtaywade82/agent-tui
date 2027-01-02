@@ -2,7 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { Box, Text, useInput, useWindowSize } from '@nemesis-oss/termina-core';
-import { ThemeProvider, Badge, Divider } from '@nemesis-oss/termina-ui';
+import { ThemeProvider, Badge } from '@nemesis-oss/termina-ui';
+import { Divider } from './components/ui/divider/Divider.js';
 import { Select } from './components/ui/select/index.js';
 import { ClickableSelect } from './components/ui/clickable-select/index.js';
 import { useListNavigation } from './components/ui/hooks/index.js';
@@ -267,7 +268,7 @@ const App: React.FC = () => {
     <ThemeProvider theme={appTerminaTheme}>
       <Box flexDirection="column" width={columns}>
         {renderHeader()}
-        <Divider />
+        <Divider style="double" />
 
         {error ? (
           <Box paddingX={1} width={columns}>
@@ -390,7 +391,7 @@ const App: React.FC = () => {
               />
             </Box>
             <Box display={activeTab === 'system' ? 'flex' : 'none'} width={columns} flexDirection="column">
-              <StatusBar client={client} provider={provider} providerName={providerName} tokenCount={tokenCount} theme={myTheme} width={columns} />
+              <StatusBar client={client} provider={provider} providerName={providerName} tokenCount={tokenCount} theme={myTheme} width={columns} isActive={activeTab === 'system'} />
             </Box>
             <Box display={activeTab === 'genui' ? 'flex' : 'none'} width={columns} flexDirection="column">
               <GenUIPanel width={columns} height={Math.max(6, rows - 4)} theme={myTheme} isActive={activeTab === 'genui'} />

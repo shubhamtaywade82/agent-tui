@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "featureId": "TERM-005",
+  "answers": [
+    {
+      "questionId": "users",
+      "value": "Developers and operators overseeing multi-step missions, subagent graphs, budgets, and Supervisor runtime health in Termina.",
+      "source": "assumption",
+      "answeredAt": "2027-01-02T08:02:28.555Z"
+    },
+    {
+      "questionId": "done",
+      "value": "create_task persists dependencies to tasks.json; RuntimeTelemetrySource wraps Supervisor without swallowing 401/403 into []; MissionsView and AgentGraphView render real task/worker topology; SupervisorPanel flags UNBOUNDED caps via StatusPill, surfaces 401 errors distinctly, shows metrics summary, and toggles Overview/Missions/Graph; typecheck/test/build pass.",
+      "source": "assumption",
+      "answeredAt": "2027-01-02T08:02:28.555Z"
+    },
+    {
+      "questionId": "rollback",
+      "value": "revert-deploy",
+      "source": "assumption",
+      "answeredAt": "2027-01-02T08:02:28.555Z"
+    },
+    {
+      "questionId": "data-sensitivity",
+      "value": "internal",
+      "source": "user",
+      "answeredAt": "2027-01-02T08:06:00.033Z"
+    },
+    {
+      "questionId": "auth-change",
+      "value": "no",
+      "source": "user",
+      "answeredAt": "2027-01-02T08:06:00.044Z"
+    },
+    {
+      "questionId": "production-impact",
+      "value": "no",
+      "source": "user",
+      "answeredAt": "2027-01-02T08:06:00.044Z"
+    }
+  ]
+}
