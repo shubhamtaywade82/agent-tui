@@ -403,6 +403,8 @@ export interface CockpitSupervisorViewProps {
   readonly sessionAllow: boolean;
   readonly journalSeq: number;
   readonly chainHash: string;
+  readonly lessonCount?: number;
+  readonly recentLessons?: readonly string[];
   readonly savedMeta?: { savedAt: number; events: number } | null;
   readonly onPauseToggle?: () => void;
   readonly onCancel?: () => void;
@@ -421,6 +423,8 @@ export const CockpitSupervisorView: React.FC<CockpitSupervisorViewProps> = ({
   sessionAllow,
   journalSeq,
   chainHash,
+  lessonCount = 0,
+  recentLessons = [],
   savedMeta,
   onPauseToggle,
   onCancel,
@@ -475,6 +479,19 @@ export const CockpitSupervisorView: React.FC<CockpitSupervisorViewProps> = ({
         {onExportMd ? <Box onClick={onExportMd}><Text color={appAccents.cyan}>[⤓ .MD]</Text></Box> : null}
         {onExportJson ? <Box onClick={onExportJson}><Text color={appAccents.cyan}>[⤓ .JSON]</Text></Box> : null}
       </Box>
+    </Box>
+
+    <Box flexDirection="column" borderStyle="single" borderColor={appAccents.violet} paddingX={1}>
+      <Text bold color={appAccents.violet}>┌─ LESSONS & EVOLVE ─┐</Text>
+      <Text dimColor>{`stored lessons: ${lessonCount} · recall: top-5 on run start`}</Text>
+      {recentLessons.length === 0 ? (
+        <Text dimColor>no lessons recorded yet (/lessons)</Text>
+      ) : (
+        recentLessons.slice(0, 3).map((line, i) => (
+          <Text key={i} wrap="truncate-end">{`· ${line}`}</Text>
+        ))
+      )}
+      <Text dimColor>commands: /lessons · /evolve [issue] [--run]</Text>
     </Box>
   </Box>
 );

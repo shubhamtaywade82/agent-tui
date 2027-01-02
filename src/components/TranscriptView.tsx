@@ -22,6 +22,7 @@ import {
   type TranscriptState,
 } from '../transcript/index.js';
 import { useCockpitNow, useSharedSpinner } from '../hooks/useCockpitClock.js';
+import { loadLessons } from '../self-improve/lessons.js';
 import { appAccents } from '../theme.js';
 import {
   ContextPanel,
@@ -134,6 +135,11 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
   const economics = useMemo(() => calcEconomics(events), [events]);
   const context = useMemo(() => calcContext(events), [events]);
   const contextWindow = projection.metrics.contextWindow ?? undefined;
+  const lessons = useMemo(() => loadLessons(), [events.length]);
+  const recentLessons = useMemo(
+    () => lessons.slice(0, 3).map((l) => `[${l.scope} x${l.count}] ${l.summary}`),
+    [lessons],
+  );
   const hasLiveWork = projection.status === 'running' || projection.status === 'awaiting';
   const spinnerFrame = useSharedSpinner(isActive && hasLiveWork);
   const nowMs = useCockpitNow(isActive && hasLiveWork);
@@ -288,6 +294,8 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
             sessionAllow={sessionAllow}
             journalSeq={records.length || events.length}
             chainHash={chainHash}
+            lessonCount={lessons.length}
+            recentLessons={recentLessons}
             savedMeta={savedMeta}
             onPauseToggle={onPauseToggle}
             onCancel={onCancel}
@@ -364,6 +372,7 @@ export const TranscriptView: React.FC<TranscriptViewProps> = ({
             projection={projection}
             journalSeq={records.length || events.length}
             chainHash={chainHash}
+            lessonCount={lessons.length}
             paused={paused}
             width={missionWidth}
             height={bodyHeight}

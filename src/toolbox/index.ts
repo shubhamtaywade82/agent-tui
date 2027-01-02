@@ -21,6 +21,7 @@ import { generatePlanTool } from './plan.js';
 import { classifyIntentTool } from './intent.js';
 import { orchestrateTool } from './orchestrate.js';
 import { brainTool } from './brain.js';
+import { selfImproveTools } from './self-improve.js';
 import { calculator, listSkillsTool, readSkillTool, MCP_SERVERS, registerMcp, connectMcpServer, closeMcpServers } from '../tools.js';
 
 export { closeMcpServers };
@@ -51,6 +52,7 @@ export const allLocalTools = [
   classifyIntentTool,
   orchestrateTool,
   brainTool,
+  ...selfImproveTools,
 ];
 
 const activeMcpClients: any[] = [];

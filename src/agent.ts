@@ -22,6 +22,7 @@ import {
   type OllamaRunRoutingState,
 } from './ollama-routing.js';
 import { log, RunMetrics } from './logger.js';
+import { formatLessonsForPrompt, loadLessons, recallRelevantLessons } from './self-improve/lessons.js';
 import { saveSession, appendToConversationLog } from './session.js';
 import { effectiveChoice, isDangerousTool } from './transcript/elicitation-policy.js';
 import type { ElicitationChoice } from './transcript/types.js';
@@ -294,9 +295,11 @@ export async function runAgent(
   const metrics = new RunMetrics();
   resetSkillLookupBudget();
 
+  const recalledBlock = formatLessonsForPrompt(recallRelevantLessons(userPrompt, loadLessons(), 5));
+  const systemContent = recalledBlock ? `${loadSystemPrompt()}\n\n${recalledBlock}` : loadSystemPrompt();
   const hasSystem = history.some((m) => m.role === 'system');
   const messages: ChatMessage[] = hasSystem ? [...history] : [
-    { role: 'system', content: loadSystemPrompt() },
+    { role: 'system', content: systemContent },
     ...history,
     { role: 'user', content: userPrompt },
   ];
