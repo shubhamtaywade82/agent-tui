@@ -48,6 +48,7 @@ import {
   type TranscriptEvent,
 } from '../transcript/index.js';
 import { listSessions, loadJournalSession, loadSession, saveJournalSession } from '../session.js';
+import { extractLessonsFromEvents, recordLessons } from '../self-improve/lessons.js';
 import { useElicitation } from '../hooks/useElicitation.js';
 import { canRememberForSession, isDangerousTool } from '../transcript/elicitation-policy.js';
 import { filterValidHistory, loadHistory, saveHistoryFile } from './chat/history.js';
@@ -128,6 +129,8 @@ const Chat: React.FC<ChatProps> = ({
     clear: clearTranscript,
     replay: replayTranscript,
   } = useTranscript();
+  const transcriptEventsRef = React.useRef(transcriptState.events);
+  transcriptEventsRef.current = transcriptState.events;
   const [runControl, setRunControl] = useState<RunControlState>(() => createRunControlState(102, 'run_102'));
   const [savedJournalMeta, setSavedJournalMeta] = useState<{ savedAt: number; events: number; sessionId: string } | null>(null);
   const transcriptAbortRef = React.useRef<AbortController | null>(null);
@@ -617,6 +620,8 @@ const Chat: React.FC<ChatProps> = ({
       const message = err instanceof Error ? err.message : String(err);
       show(`Transcript error: ${message}`, 'error', 3500);
     } finally {
+      const lessons = extractLessonsFromEvents(transcriptEventsRef.current);
+      if (lessons.length > 0) recordLessons(lessons);
       transcriptAbortRef.current = null;
       setPhase('idle');
     }
@@ -888,6 +893,10 @@ const Chat: React.FC<ChatProps> = ({
         onSendMessage(undefined, `⚠️ Error: ${msg}`);
       }
     } finally {
+      if (isMirroringTranscript) {
+        const lessons = extractLessonsFromEvents(transcriptEventsRef.current);
+        if (lessons.length > 0) recordLessons(lessons);
+      }
       setPendingApproval(null);
       resetStream('idle');
     }
@@ -1036,6 +1045,8 @@ const Chat: React.FC<ChatProps> = ({
     chatAbortRef.current?.abort();
     transcriptAbortRef.current?.abort();
     transcriptCb.finalize('cancelled', 'Cancelled by user');
+    const lessons = extractLessonsFromEvents(transcriptState.events);
+    if (lessons.length > 0) recordLessons(lessons);
     setRunControl((prev) => transitionRunStatus(prev, 'cancelled'));
     resetStream('idle');
     show('Run cancelled — journal preserved', 'warning', 2200);

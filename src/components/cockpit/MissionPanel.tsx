@@ -13,6 +13,7 @@ export interface MissionPanelProps {
   readonly projection: ActivityProjection;
   readonly journalSeq: number;
   readonly chainHash: string;
+  readonly lessonCount?: number;
   readonly paused: boolean;
   readonly width: number;
   readonly height?: number;
@@ -33,6 +34,7 @@ export const MissionPanel: React.FC<MissionPanelProps> = ({
   projection,
   journalSeq,
   chainHash,
+  lessonCount = 0,
   paused,
   width,
   height,
@@ -141,6 +143,9 @@ export const MissionPanel: React.FC<MissionPanelProps> = ({
         </Box>
         <Text dimColor>{`${projection.runId ?? 'local'} · ${journalSeq} evt`}</Text>
         <Text dimColor>hash <Text color={appAccents.amber}>{chainHash}</Text></Text>
+        {lessonCount > 0 ? (
+          <Text dimColor>lessons <Text color={appAccents.violet}>{lessonCount}</Text></Text>
+        ) : null}
       </Box>
     </Box>
   );

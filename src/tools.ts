@@ -284,6 +284,8 @@ export const SLASH_COMMANDS: SlashCommandInfo[] = [
   { name: '/resume', args: '[id]', desc: 'Resume the latest or specified saved session' },
   { name: '/diff', desc: 'Show git status and diff stat for current workspace' },
   { name: '/verify', desc: 'Run deterministic verification checks (typecheck, test)' },
+  { name: '/lessons', desc: 'List deduplicated lessons learned from past runs' },
+  { name: '/evolve', args: '[issue] [--run]', desc: 'Dry-run or execute bounded issue -> branch -> Draft PR cycle' },
   { name: '/save', args: '[file.md]', desc: 'Export chat transcript to disk' },
   { name: '/system', args: '[prompt]', desc: 'View or set system prompt' },
   { name: '/genui', args: '[template]', desc: 'Generate or preview a Termina GenUI component' },
@@ -418,6 +420,29 @@ export function dispatchSlashCommand(rawInput: string, ctx: CommandContext): boo
       ctx.addSystemCard(`Commands:\n${SLASH_COMMANDS.map((c) => `${c.name} ${c.args || ''} — ${c.desc}`).join('\n')}\n\nKeybindings: Tab: Complete/Scroll • Esc: Cancel • Ctrl+O: Model • Ctrl+T: View`);
       return true;
     case '/genui': return handleGenUiCommand(arg, ctx);
+    case '/lessons': {
+      void import('./self-improve/lessons.js').then(({ loadLessons }) => {
+        const list = loadLessons();
+        if (!list.length) { ctx.addSystemCard('No lessons recorded yet (.agent/brain/lessons.jsonl).'); return; }
+        const lines = list.slice(0, 12).map((l) => `• [${l.kind}:${l.scope} x${l.count}] ${l.summary}${l.recovery ? ` → ${l.recovery}` : ''}`);
+        ctx.addSystemCard(`Learned Lessons (${list.length}):\n${lines.join('\n')}`);
+      });
+      return true;
+    }
+    case '/evolve': {
+      const tokens = arg.trim().split(/\s+/).filter(Boolean);
+      const runLive = tokens.includes('--run');
+      const numTok = tokens.find((t) => /^\d+$/.test(t));
+      const issueNumber = numTok ? Number(numTok) : undefined;
+      ctx.showToast(runLive ? 'Running bounded /evolve cycle...' : 'Running /evolve dry-run...', 'info', 2500);
+      void import('./self-improve/evolve.js').then(async ({ runEvolveWithAgent }) => {
+        const res = await runEvolveWithAgent({ issueNumber, dryRun: !runLive });
+        if (res.status === 'dry_run') ctx.addSystemCard(`Evolve dry-run: would branch \`${res.branch}\` for #${res.issue.number} (${res.issue.title}). Pass \`--run\` to execute.`);
+        else if (res.status === 'pr_opened') ctx.addSystemCard(`Evolve opened draft PR: ${res.prUrl} (Fixes #${res.issue.number})`);
+        else ctx.addSystemCard(`Evolve rejected: ${res.reason}`);
+      });
+      return true;
+    }
     case '/quit': case '/exit': closeMcpServers().finally(() => process.exit(0)); return true;
     default: return false;
   }
