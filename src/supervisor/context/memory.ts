@@ -33,13 +33,7 @@ import { supervisorConfig } from '../config.js';
 import { logger } from '../observability/logger.js';
 
 export type MemoryTier =
-  | 'working'
-  | 'session'
-  | 'episodic'
-  | 'semantic'
-  | 'procedural'
-  | 'user_pref'
-  | 'project';
+  'working' | 'session' | 'episodic' | 'semantic' | 'procedural' | 'user_pref' | 'project';
 
 /** §4.1 memory_type allowlist — enforced on every write (§13). */
 export const MEMORY_TYPES = [
