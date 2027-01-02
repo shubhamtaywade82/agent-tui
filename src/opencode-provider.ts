@@ -15,7 +15,6 @@ import {
 } from '@nemesis-oss/ollama-sdk';
 import type { AgentConfig } from './config.js';
 import { log } from './logger.js';
-import { taskScore } from './ollama-routing.js';
 import {
   parseArguments, toToolCalls, toWireMessages, toWireTool,
   type ChatOptions, type ChatResult, type LLMProvider, type StreamCallbacks, type ToolCall, type WireToolCall,
@@ -80,13 +79,6 @@ function retryDelayMs(err: unknown, fallbackMs: number): number {
   if (typeof e?.retryAfterMs === 'number' && e.retryAfterMs > 0) return e.retryAfterMs;
   if (typeof e?.resetAt === 'number' && e.resetAt > Date.now()) return e.resetAt - Date.now();
   return fallbackMs;
-}
-
-function lastUserPrompt(opts: ChatOptions): string {
-  for (let i = opts.messages.length - 1; i >= 0; i--) {
-    if (opts.messages[i]!.role === 'user') return opts.messages[i]!.content;
-  }
-  return '';
 }
 
 function mergeToolDelta(pending: Map<string, PendingTool>, parts: readonly Record<string, unknown>[]): void {
@@ -209,15 +201,20 @@ export class OpenCodeProvider implements LLMProvider {
       id, routeBase: stripSlash(this.cfg.baseUrl), isFree: FREE_ID_RE.test(id), isGoCatalog: true, supportsTools: true, contextLimit: 0,
     };
     const explicit = opts.model?.trim();
-    if (explicit && explicit !== 'auto') return [fallback(explicit)];
-    if (this.cfg.models.length) return this.cfg.models.map(fallback);
+    if (explicit && explicit !== 'auto' && explicit !== 'auto-free') return [fallback(explicit)];
     const now = Date.now();
     const needsTools = Boolean(opts.tools?.length);
     const pool = catalog.filter((m) => (this.unavailableModels.get(m.id) ?? 0) <= now && (!needsTools || m.supportsTools));
     const free = pool.filter((m) => m.isFree);
+    // Go unlimited-usage free models (e.g. beam-contributor, iceman-contributor-free).
+    const goFree = pool.filter((m) => m.isGoCatalog && m.isFree);
     const paid = pool.filter((m) => !m.isFree);
+    if (explicit === 'auto-free') return goFree;
+    if (this.cfg.models.length) return this.cfg.models.map(fallback);
+    if (this.cfg.routingMode === 'auto-free') return goFree;
     if (this.cfg.routingMode === 'paid') return paid.length ? paid : pool;
-    if (this.cfg.routingMode === 'auto' && taskScore(lastUserPrompt(opts), opts.tools?.length ?? 0) >= 0.55) return [...paid, ...free];
+    // `auto`: all paid models first, with free models as fallbacks.
+    if (this.cfg.routingMode === 'auto') return [...paid, ...free];
     return this.cfg.useFreeModels ? [...free, ...paid] : pool;
   }
 
@@ -258,7 +255,12 @@ export class OpenCodeProvider implements LLMProvider {
 
   private async runWithFailover<T>(opts: ChatOptions, invoke: (client: OpenCodeGoClient, model: string) => Promise<T>): Promise<T> {
     const models = await this.candidateModels(opts);
-    if (!models.length) throw new Error('OpenCode provider found no available chat-completions models');
+    const freeOnly = opts.model?.trim() === 'auto-free' || this.cfg.routingMode === 'auto-free';
+    if (!models.length) {
+      throw new Error(freeOnly
+        ? 'OpenCode provider found no available Go unlimited free chat-completions models'
+        : 'OpenCode provider found no available chat-completions models');
+    }
     let lastError: unknown;
     for (const model of models) {
       const attempt = await this.tryModel(model, opts, invoke);

@@ -242,3 +242,67 @@ test('streams content, reasoning_details, and fragmented tool calls', async () =
 test('redactText masks OpenCode oc_sk_ API keys', () => {
   assert.equal(redactText('Authorization failed for oc_sk_abcd1234EFGH5678'), 'Authorization failed for ***');
 });
+
+test('auto-free strictly uses Go unlimited free models only', async () => {
+  const seen: string[] = [];
+  let srv!: Awaited<ReturnType<typeof startStubServer>>;
+  srv = await startStubServer((req) => {
+    if (req.path === '/inference/go/v1/models') return json(goCatalog(srv.baseUrl));
+    if (req.path === '/inference/v1/models') return json(generalCatalog(srv.baseUrl));
+    const body = JSON.parse(req.body.toString('utf8')) as { model: string };
+    seen.push(body.model);
+    return json({ error: { message: 'model forbidden' } }, 403);
+  });
+  try {
+    const provider = await makeProvider(srv.baseUrl, { OPENCODE_ROUTING: 'auto-free', OPENCODE_MODEL: 'auto' });
+    await assert.rejects(() => provider.chat({ messages: [{ role: 'user', content: 'hi' }] }));
+    assert.deepEqual(seen, ['go-free-model']);
+    assert.ok(!seen.includes('zen-free-model'));
+    assert.ok(!seen.includes('paid-model'));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('explicit model auto-free overrides free-first and only calls Go unlimited free models', async () => {
+  const seen: string[] = [];
+  let srv!: Awaited<ReturnType<typeof startStubServer>>;
+  srv = await startStubServer((req) => {
+    if (req.path === '/inference/go/v1/models') return json(goCatalog(srv.baseUrl));
+    if (req.path === '/inference/v1/models') return json(generalCatalog(srv.baseUrl));
+    const body = JSON.parse(req.body.toString('utf8')) as { model: string };
+    seen.push(body.model);
+    return json({ error: { message: 'model forbidden' } }, 403);
+  });
+  try {
+    const provider = await makeProvider(srv.baseUrl, { OPENCODE_ROUTING: 'free-first', OPENCODE_MODEL: 'auto' });
+    await assert.rejects(() => provider.chat({ model: 'auto-free', messages: [{ role: 'user', content: 'hi' }] }));
+    assert.deepEqual(seen, ['go-free-model']);
+    assert.ok(!seen.includes('zen-free-model'));
+    assert.ok(!seen.includes('paid-model'));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('auto tries all paid models first and falls back to free models', async () => {
+  const seen: string[] = [];
+  let srv!: Awaited<ReturnType<typeof startStubServer>>;
+  srv = await startStubServer((req) => {
+    if (req.path === '/inference/go/v1/models') return json(goCatalog(srv.baseUrl));
+    if (req.path === '/inference/v1/models') return json(generalCatalog(srv.baseUrl));
+    const body = JSON.parse(req.body.toString('utf8')) as { model: string };
+    seen.push(body.model);
+    if (body.model === 'paid-model') return json({ error: { message: 'quota exhausted' } }, 403);
+    return json(chatCompletion({ content: `ok:${body.model}` }));
+  });
+  try {
+    const provider = await makeProvider(srv.baseUrl, { OPENCODE_ROUTING: 'auto', OPENCODE_MODEL: 'auto' });
+    const res = await provider.chat({ messages: [{ role: 'user', content: 'hi' }] });
+    assert.equal(res.model, 'go-free-model');
+    assert.equal(res.content, 'ok:go-free-model');
+    assert.deepEqual(seen, ['paid-model', 'go-free-model']);
+  } finally {
+    await srv.close();
+  }
+});

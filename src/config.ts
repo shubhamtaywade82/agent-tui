@@ -25,7 +25,7 @@ if (existsSync(envPath)) {
 
 export type ProviderName = 'ollama' | 'openai' | 'anthropic' | 'opencode';
 
-export type OpenCodeRoutingMode = 'free-first' | 'auto' | 'paid';
+export type OpenCodeRoutingMode = 'auto-free' | 'auto' | 'free-first' | 'paid';
 
 export interface OllamaEndpointConfig {
   name: string;
@@ -180,7 +180,7 @@ function ollamaRoutingMode(): OllamaRoutingMode {
 
 function openCodeRoutingMode(): OpenCodeRoutingMode {
   const v = env('OPENCODE_ROUTING', 'free-first').toLowerCase();
-  if (v === 'auto' || v === 'paid' || v === 'free-first') return v;
+  if (v === 'auto-free' || v === 'auto' || v === 'paid' || v === 'free-first') return v;
   return 'free-first';
 }
 
