@@ -196,6 +196,10 @@ async function cmdBatch(positional: string[], flags: ParsedArgs['flags']): Promi
 
 async function cmdRepl(flags: ParsedArgs['flags']): Promise<number> {
   const { createInterface } = await import('node:readline');
+  // REPL is interactive: keep info-level agent/run logs quiet unless the user
+  // explicitly asks for them via AGENT_LOG_LEVEL.
+  if (!process.env.AGENT_LOG_LEVEL) initLogger(flags.quiet ? 'silent' : 'warn');
+  else if (flags.quiet) initLogger('silent');
   const cfg = loadConfig();
   const provider = await getProviderAsync();
   process.stderr.write(`\x1b[36mAgentic TUI REPL\x1b[0m — provider=${provider.name} model=${flags.model ?? cfg.provider[cfg.provider.active].defaultModel}\n`);
