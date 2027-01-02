@@ -92,6 +92,8 @@ interface ParsedArgs {
     json?: boolean;
     quiet?: boolean;
     auto?: boolean;
+    yes?: boolean;
+    denyDangerous?: boolean;
   };
 }
 
@@ -103,6 +105,14 @@ function parseArgs(argv: string[]): ParsedArgs {
     const a = argv[i]!;
     if (a === '--auto' || a === '--yolo') {
       flags.auto = true;
+      continue;
+    }
+    if (a === '-y' || a === '--yes') {
+      flags.yes = true;
+      continue;
+    }
+    if (a === '--deny-dangerous') {
+      flags.denyDangerous = true;
       continue;
     }
     switch (a) {
@@ -154,6 +164,11 @@ async function cmdRun(positional: string[], flags: ParsedArgs['flags']): Promise
   if (!prompt) { console.error('Error: no prompt provided. Usage: agent-tui run "your prompt"'); return 1; }
 
   const opts = optsFromFlags(flags);
+  const autoApprove = flags.yes || process.env.AGENT_AUTO_APPROVE === '1' || process.env.AGENT_AUTO_APPROVE === 'true';
+  const denyDangerous = flags.denyDangerous || process.env.AGENT_DENY_DANGEROUS === '1';
+  if (autoApprove || denyDangerous) {
+    opts.onApproveTool = async () => (autoApprove ? 'allow_once' : 'deny');
+  }
   const result = await runAgent(prompt, [], opts);
 
   if (flags.json) {
@@ -183,7 +198,11 @@ async function cmdBatch(positional: string[], flags: ParsedArgs['flags']): Promi
   const results: any[] = [];
   for (let i = 0; i < lines.length; i++) {
     if (!flags.quiet) process.stderr.write(`[${i + 1}/${lines.length}] ${lines[i]!.slice(0, 60)}...\n`);
-    const r = await runAgent(lines[i]!, [], optsFromFlags(flags));
+    const batchOpts = optsFromFlags(flags);
+  const batchAutoApprove = flags.yes || process.env.AGENT_AUTO_APPROVE === '1' || process.env.AGENT_AUTO_APPROVE === 'true';
+  const batchDenyDangerous = flags.denyDangerous || process.env.AGENT_DENY_DANGEROUS === '1';
+  if (batchAutoApprove || batchDenyDangerous) batchOpts.onApproveTool = async () => (batchAutoApprove ? 'allow_once' : 'deny');
+  const r = await runAgent(lines[i]!, [], batchOpts);
     if (flags.json) {
       results.push({ prompt: lines[i], content: r.content, toolCalls: r.toolCalls.map((tc) => tc.function.name) });
     } else {
@@ -223,7 +242,18 @@ async function cmdRepl(flags: ParsedArgs['flags']): Promise<number> {
       if (input === '/sessions') { listSessions().forEach((s) => process.stdout.write(`  ${s.id}  ${s.title}  (${s.messageCount} msgs)\n`)); rl.prompt(); return; }
       if (input.startsWith('/session ')) { sessionId = input.slice(9).trim(); const s = loadSession(sessionId); if (s) { history = s.messages; process.stderr.write(`Loaded session ${sessionId}\n`); } rl.prompt(); return; }
       try {
-        const result = await runAgent(input, history, { ...optsFromFlags(flags), sessionId, onToken: (d) => process.stdout.write(d) });
+        const onApproveTool = (name: string, args: unknown) => new Promise<any>((resolve) => {
+          let done = false;
+          const tmp = createInterface({ input: process.stdin, output: process.stdout });
+          const finish = (v: any) => { if (done) return; done = true; clearTimeout(t); tmp.close(); rl.resume(); resolve(v); };
+          rl.pause();
+          tmp.question(`\x1b[33mApprove tool "${name}"? [y]es/[s]ession/[n]o (default n): \x1b[0m`, (answer) => {
+            const a = (answer || '').trim().toLowerCase();
+            finish(a === 'y' || a === 'yes' ? 'allow_once' : a === 's' || a === 'session' ? 'allow_session' : 'deny');
+          });
+          const t = setTimeout(() => finish('deny'), 30000);
+        });
+        const result = await runAgent(input, history, { ...optsFromFlags(flags), sessionId, onToken: (d) => process.stdout.write(d), onApproveTool });
         history = result.messages;
         sessionId = result.sessionId;
         process.stdout.write('\n');
@@ -368,6 +398,7 @@ async function cmdBootstrap(): Promise<number> {
     { id: 'ruby-agent-skills', repo: 'https://github.com/shubhamtaywade82/ruby-agent-skills.git' },
     { id: 'react-agent-skills', repo: 'https://github.com/shubhamtaywade82/react-agent-skills.git' },
     { id: 'node-agent-skills', repo: 'https://github.com/shubhamtaywade82/node-agent-skills.git' },
+     { id: 'agentic-rails-pack', repo: 'https://github.com/shubhamtaywade82/agentic-rails-pack.git' },
   ];
 
   let totalSkills = 0;
@@ -399,6 +430,13 @@ async function cmdBootstrap(): Promise<number> {
   console.log(`  Skills are auto-detected — no SKILLS_PATH env needed.`);
   console.log(`  Packs: ${packs.map((p) => p.id).join(', ')}`);
   return 0;
+}
+
+async function cmdKit(positional: string[], flags: ParsedArgs['flags']): Promise<number> {
+  const { spawnSync } = await import('node:child_process');
+  const args = positional.length ? positional : ['--help'];
+  const r = spawnSync('kit', args, { stdio: 'inherit', env: process.env });
+  return r.status ?? 0;
 }
 
 // ─── Supervisor subcommands ─────────────────────────────────────────────────
@@ -603,6 +641,7 @@ export async function runCli(argv: string[]): Promise<number> {
       case 'models': exit = await cmdModels(); break;
       case 'doctor': exit = await cmdDoctor(Boolean(flags.json)); break;
       case 'bootstrap': exit = await cmdBootstrap(); break;
+      case 'kit': exit = await cmdKit(positional, flags); break;
       case 'supervisor': exit = await cmdSupervisor(positional); break;
       case 'serve': {
         const { startServer } = await import('./server.js');

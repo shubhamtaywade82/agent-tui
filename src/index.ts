@@ -14,7 +14,7 @@ import { argvHasAutoFlag, stripAutoFlags } from './auto-mode.js';
 import { runCli } from './cli.js';
 
 const CLI_COMMANDS = new Set([
-  'run', 'repl', 'batch', 'sessions', 'tools', 'models', 'doctor', 'serve', 'bootstrap',
+  'run', 'repl', 'batch', 'sessions', 'tools', 'models', 'doctor', 'serve', 'bootstrap', 'kit',
   'supervisor',
   'help', '--help', '-h',
 ]);

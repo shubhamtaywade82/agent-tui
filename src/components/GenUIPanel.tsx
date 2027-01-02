@@ -9,6 +9,7 @@ import {
   genUiAdapter,
   createUniversalActionDispatcher,
 } from '../toolbox/genui.js';
+import { appTokens } from '../theme.js';
 
 interface GenUIPanelProps {
   width: number;
@@ -82,29 +83,29 @@ export const GenUIPanel: React.FC<GenUIPanelProps> = ({ width, height, isActive 
   return (
     <Box flexDirection="column" width={width} height={height} paddingX={1}>
       {/* Top selector */}
-      <Box flexDirection="row" justifyContent="space-between" borderStyle="single" borderColor="cyan" paddingX={1}>
+      <Box flexDirection="row" justifyContent="space-between" borderStyle="single" borderColor={appTokens.colors.borderSubtle} paddingX={1}>
         <Box flexDirection="row" gap={2}>
-          <Text bold color="cyan">🎨 Termina GenUI</Text>
+          <Text bold color={appTokens.colors.primary}>Termina GenUI</Text>
           {SCENARIOS.map((s, i) => (
             <Box key={s.id} onClick={() => setActiveIdx(i)}>
-              <Text bold={i === activeIdx} color={i === activeIdx ? 'green' : 'gray'}>
+              <Text bold={i === activeIdx} color={i === activeIdx ? appTokens.colors.secondary : appTokens.colors.textMuted}>
                 [{i + 1}] {s.title}
               </Text>
             </Box>
           ))}
         </Box>
         <Box onClick={() => setShowCode((p) => !p)}>
-          <Text color="gray" dimColor>[Tab/1-3 Switch • V Toggle Code]</Text>
+          <Text color={appTokens.colors.textMuted}>[Tab/1-3 Switch • V Toggle Code]</Text>
         </Box>
       </Box>
 
       {/* Main content body */}
       <Box flexDirection="column" marginTop={1} flexGrow={1}>
         {showCode ? (
-          <Box flexDirection="column" borderStyle="round" borderColor="gray" paddingX={1}>
-            <Text bold color="yellow">openui-lang Source ({current.title}):</Text>
+          <Box flexDirection="column" borderStyle="round" borderColor={appTokens.colors.borderSubtle} paddingX={1}>
+            <Text bold color={appTokens.colors.warning}>openui-lang Source ({current.title}):</Text>
             {current.code.split('\n').map((line, li) => (
-              <Text key={li} color="white">{line}</Text>
+              <Text key={li} color={appTokens.colors.textPrimary}>{line}</Text>
             ))}
           </Box>
         ) : (
@@ -117,7 +118,7 @@ export const GenUIPanel: React.FC<GenUIPanelProps> = ({ width, height, isActive 
                 actionDispatcher={dispatcher}
               />
             ) : (
-              <Text color="red">Failed to render GenUI element tree</Text>
+              <Text color={appTokens.colors.error}>Failed to render GenUI element tree</Text>
             )}
           </Box>
         )}
@@ -125,9 +126,9 @@ export const GenUIPanel: React.FC<GenUIPanelProps> = ({ width, height, isActive 
 
       {/* Action status notification */}
       {actionLog ? (
-        <Box borderStyle="single" borderColor="green" paddingX={1} marginTop={1}>
-          <Text color="green" bold>Action Event: </Text>
-          <Text color="white">{actionLog}</Text>
+        <Box borderStyle="single" borderColor={appTokens.colors.success} paddingX={1} marginTop={1}>
+          <Text color={appTokens.colors.success} bold>Action Event: </Text>
+          <Text color={appTokens.colors.textPrimary}>{actionLog}</Text>
         </Box>
       ) : null}
     </Box>

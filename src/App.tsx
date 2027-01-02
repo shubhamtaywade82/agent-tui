@@ -1,48 +1,68 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { Box, Text, useInput, useWindowSize } from '@nemesis-oss/termina-core';
-import { ThemeProvider, defaultTheme } from '@nemesis-oss/termina-ui';
-import { StatusIndicator } from './components/ui/status-indicator/index.js';
-import { Badge } from './components/ui/badge/index.js';
+import { ThemeProvider, Badge, Divider } from '@nemesis-oss/termina-ui';
 import { Select } from './components/ui/select/index.js';
 import { ClickableSelect } from './components/ui/clickable-select/index.js';
 import { useListNavigation } from './components/ui/hooks/index.js';
-import { Tabs } from './components/ui/tabs/index.js';
-import type { Tab } from './components/ui/tabs/index.js';
-import { Divider } from './components/ui/divider/index.js';
+import { Tabs, type Tab } from './components/ui/tabs/index.js';
 import { Dialog } from './components/ui/dialog/index.js';
-import { useMouseTrackingShim } from './components/ui/mouse/index.js';
+import { StatusPill } from './components/primitives/index.js';
+import { CommandPalette, type PaletteItem } from './components/command-palette/index.js';
 import Chat, { type ChatMessage } from './components/Chat.js';
 import StatusBar from './components/StatusBar.js';
 import GenUIPanel from './components/GenUIPanel.js';
-import { useOllama } from './hooks/useOllama.js';
-import { myTheme } from './theme.js';
-import { readFileSync } from 'node:fs';
-import { closeMcpServers, loadAvailableSkills, loadUserConfig, saveUserConfig, findSkillFile } from './tools.js';
-import { isAutoMode } from './auto-mode.js';
 import { SupervisorPanel } from './components/SupervisorPanel.js';
 import { MissionBar } from './components/MissionBar.js';
-import { execFileSync } from 'node:child_process';
+import { useOllama } from './hooks/useOllama.js';
+import { appTerminaTheme, appTokens, myTheme } from './theme.js';
+import {
+  closeMcpServers,
+  findSkillFile,
+  getMcpStatus,
+  loadAvailableSkills,
+  loadUserConfig,
+  saveUserConfig,
+} from './tools.js';
+import { isAutoMode } from './auto-mode.js';
 
-export type ModalType = 'model' | 'clear' | 'skills' | null;
+export type ModalType = 'model' | 'clear' | 'skills' | 'palette' | null;
 
 const TABS: Tab[] = [
-  { key: 'chat', label: '💬 Chat' },
-  { key: 'system', label: '📊 System' },
-  { key: 'genui', label: '🎨 GenUI' },
-  { key: 'supervisor', label: '⚡ Supervisor' },
+  { key: 'chat', label: 'Chat' },
+  { key: 'system', label: 'Observatory' },
+  { key: 'genui', label: 'GenUI' },
+  { key: 'supervisor', label: 'Supervisor' },
 ];
+
+const TAB_KEYS = ['chat', 'system', 'genui', 'supervisor'] as const;
+
+function readAppVersion(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: string };
+    return pkg.version ? `v${pkg.version}` : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+const APP_VERSION = readAppVersion();
+
+function useGitBranch(): string {
+  return useMemo(() => {
+    try {
+      return execFileSync('git', ['branch', '--show-current'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    } catch {
+      return '';
+    }
+  }, []);
+}
 
 const App: React.FC = () => {
   const autoMode = isAutoMode();
-  // Upstream termina-core 0.1.0 ships a corrupted mouseTrackingEnable escape
-  // sequence — without this shim the framework's hit-tested Box onClick /
-  // onWheel handlers never receive any reports. See ui/mouse/mouseTrackingShim.
-  useMouseTrackingShim();
-  // Sync FS scan — must not run per render frame (it did before).
   const availableSkills = useMemo(() => loadAvailableSkills(), []);
-  const gitBranch = useMemo(() => {
-    try { return execFileSync('git', ['branch', '--show-current'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
-  }, []);
+  const gitBranch = useGitBranch();
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     const saved = loadUserConfig();
     return saved.systemPrompt ? [{ role: 'system', content: saved.systemPrompt, timestamp: Date.now() }] : [];
@@ -50,30 +70,39 @@ const App: React.FC = () => {
   const [isConnected, setIsConnected] = useState(false);
   const [activeTab, setActiveTab] = useState<string>('chat');
   const [activeModal, setActiveModal] = useState<ModalType>(null);
+  const [mcpStatus, setMcpStatus] = useState(() => getMcpStatus());
 
   const { client, provider, providerName, models, defaultModel, error, isLoading } = useOllama();
   const { columns, rows } = useWindowSize();
-  const [selectedModel, setSelectedModel] = useState<string>(() => (providerName === 'ollama' ? loadUserConfig().model || '' : defaultModel));
+  const [selectedModel, setSelectedModel] = useState<string>(() =>
+    providerName === 'ollama' ? loadUserConfig().model || '' : defaultModel,
+  );
 
-  // Keyboard navigation for the model selector modal — only active when
-  // the model modal is open. Up/Down moves the highlight, Enter selects,
-  // Escape closes (handled by the existing useInput handler below).
+  const selectModel = (model: string) => {
+    setSelectedModel(model);
+    if (providerName === 'ollama') saveUserConfig({ model });
+  };
+
   const modelNav = useListNavigation({
     length: models.length,
     onSelect: (i) => {
       const model = models[i];
-      if (model) {
-        setSelectedModel(model);
-        saveUserConfig({ model });
-        setActiveModal(null);
-      }
+      if (!model) return;
+      selectModel(model);
+      setActiveModal(null);
     },
     isActive: activeModal === 'model',
   });
 
   useEffect(() => {
     if (client || provider) setIsConnected(true);
-    return () => { closeMcpServers().catch(() => undefined); };
+    const syncMcp = () => setMcpStatus(getMcpStatus());
+    syncMcp();
+    const timer = setInterval(syncMcp, 5_000);
+    return () => {
+      clearInterval(timer);
+      closeMcpServers().catch(() => undefined);
+    };
   }, [client, provider]);
 
   useEffect(() => {
@@ -87,24 +116,51 @@ const App: React.FC = () => {
   }, [models, selectedModel, providerName, defaultModel]);
 
   useInput((input, key) => {
-    if (activeModal && key.escape) { setActiveModal(null); return; }
+    if ((key.ctrl && input === 'k') || input === '\x0b') {
+      setActiveModal((p) => (p === 'palette' ? null : 'palette'));
+      return;
+    }
+    if (activeModal && key.escape) {
+      setActiveModal(null);
+      return;
+    }
     if ((key.ctrl && input === 't') || input === '\x14') {
       setActiveModal(null);
-      setActiveTab((prev) =>
-        prev === 'chat' ? 'system' : prev === 'system' ? 'genui' : prev === 'genui' ? 'supervisor' : 'chat');
+      setActiveTab((prev) => TAB_KEYS[(TAB_KEYS.indexOf(prev as typeof TAB_KEYS[number]) + 1) % TAB_KEYS.length]!);
       return;
     }
     if ((key.ctrl && input === 'o') || input === '\x0f' || input === '\x1bOR') {
       if (models.length > 0) setActiveModal((p) => (p === 'model' ? null : 'model'));
+      return;
     }
-    if ((activeTab === 'system' || activeTab === 'genui' || activeTab === 'supervisor') && !activeModal) {
-      if (input === '1' || input === 'c' || key.escape || key.leftArrow) setActiveTab('chat');
-      else if (input === '2' || input === 's') setActiveTab('system');
-      else if (input === '3' || input === 'g') setActiveTab('genui');
-      else if (input === '4' || input === 'v') setActiveTab('supervisor');
-      else if (input === 'm' || input === 'o') setActiveModal('model');
+    if (key.meta && !activeModal) {
+      const idx = Number(input) - 1;
+      if (idx >= 0 && idx < TAB_KEYS.length) setActiveTab(TAB_KEYS[idx]!);
     }
   });
+
+  const paletteItems = useMemo<PaletteItem[]>(() => {
+    const viewItems: PaletteItem[] = TABS.map((t, i) => ({
+      id: `view:${t.key}`,
+      group: 'Views',
+      label: t.label,
+      shortcut: `Alt+${i + 1}`,
+      onSelect: () => setActiveTab(t.key),
+    }));
+    const actionItems: PaletteItem[] = [
+      { id: 'action:model', group: 'Actions', label: 'Switch Model', description: `Current: ${selectedModel || 'none'}`, shortcut: 'Ctrl+O', onSelect: () => setActiveModal('model') },
+      { id: 'action:skills', group: 'Actions', label: 'Browse Skills', description: `${availableSkills.length} available`, onSelect: () => setActiveModal('skills') },
+      { id: 'action:clear', group: 'Actions', label: 'Clear Chat History', onSelect: () => setActiveModal('clear') },
+    ];
+    const modelItems: PaletteItem[] = models.slice(0, 12).map((m) => ({
+      id: `model:${m}`,
+      group: 'Models',
+      label: m,
+      description: m === selectedModel ? 'active' : providerName,
+      onSelect: () => selectModel(m),
+    }));
+    return [...viewItems, ...actionItems, ...modelItems];
+  }, [availableSkills.length, models, providerName, selectedModel]);
 
   const handleSendMessage = (
     userMessage?: string,
@@ -118,9 +174,7 @@ const App: React.FC = () => {
     }
     setMessages((prev) => {
       const next: ChatMessage[] = [...prev];
-      if (userMessage) {
-        next.push({ role: 'user', content: userMessage, timestamp: Date.now() });
-      }
+      if (userMessage) next.push({ role: 'user', content: userMessage, timestamp: Date.now() });
       if (assistantMessage !== undefined || extra?.tool_calls || extra?.content !== undefined) {
         next.push({
           role: extra?.role ?? 'assistant',
@@ -135,80 +189,74 @@ const App: React.FC = () => {
     });
   };
 
+  const tokenCount = useMemo(
+    () => messages.reduce((acc, msg) => acc + (msg.tokens ?? Math.ceil(msg.content.length / 4)), 0),
+    [messages],
+  );
 
-  const calculateTokenCount = () => {
-    return messages.reduce(
-      (acc, msg) => acc + (msg.tokens ?? Math.ceil(msg.content.length / 4)),
-      0,
-    );
-  };
+  const mcpTone = mcpStatus.connected > 0
+    ? 'success'
+    : mcpStatus.enabled > 0
+      ? 'queued'
+      : 'unavailable';
+  const mcpLabel = mcpStatus.enabled > 0
+    ? `MCP ${mcpStatus.connected}/${mcpStatus.enabled}`
+    : 'MCP off';
 
-  const renderStatusLine = () => (
+  const renderHeader = () => (
     <Box paddingX={1} width={columns} flexDirection="row" justifyContent="space-between" alignItems="center">
       <Box flexDirection="row" gap={2} alignItems="center">
-        <Text bold color={myTheme.colors.primary}>⚡ Agentic TUI</Text>
-        <Tabs
-          tabs={TABS}
-          activeKey={activeTab}
-          onChange={(tab) => { setActiveModal(null); setActiveTab(tab); }}
-          variant="pills"
-          focus={false}
-          theme={myTheme}
-        />
+        <Text bold color={appTokens.colors.primary}>{`⚡ TERMINA`}</Text>
+        {columns >= 80 ? (
+          <Tabs
+            tabs={TABS}
+            activeKey={activeTab}
+            onChange={(tab) => { setActiveModal(null); setActiveTab(tab); }}
+            variant="pills"
+            focus={false}
+            theme={myTheme}
+          />
+        ) : (
+          <Text color={appTokens.colors.textMuted}>{TABS.find((t) => t.key === activeTab)?.label ?? activeTab}</Text>
+        )}
       </Box>
       <Box flexDirection="row" gap={2} alignItems="center">
-        <StatusIndicator status={isConnected ? 'online' : 'offline'} label={isConnected ? 'Online' : 'Offline'} theme={myTheme} />
-        <Badge variant="success">MCP Active</Badge>
-        {gitBranch && <Badge variant="info">{gitBranch}</Badge>}
-        <Box onClick={() => setActiveModal((prev) => (prev === 'skills' ? null : 'skills'))}>
-          <Badge variant="info">{`📚 ${availableSkills.length} Skills`}</Badge>
-        </Box>
-        {autoMode && <Badge variant="warning">AUTO</Badge>}
-        <Box
-          flexDirection="row"
-          gap={1}
-          alignItems="center"
-          onClick={() => {
-            if (models.length > 0) setActiveModal((prev) => (prev === 'model' ? null : 'model'));
-          }}
-        >
-          <Text bold color={activeModal === 'model' ? (myTheme.colors.focus ?? 'green') : 'cyan'}>
-            {providerName !== 'ollama' ? `${providerName}: ` : 'Model: '}
-            <Text color="white">{selectedModel || 'none'}</Text>
+        <StatusPill tone={isConnected ? 'success' : 'error'} label={isConnected ? 'Online' : 'Offline'} tokens={appTokens} />
+        <StatusPill tone={mcpTone} label={mcpLabel} tokens={appTokens} />
+        {columns >= 120 && gitBranch ? <Badge color={appTokens.colors.secondary}>{gitBranch}</Badge> : null}
+        {columns >= 120 ? (
+          <Box onClick={() => setActiveModal((p) => (p === 'skills' ? null : 'skills'))}>
+            <Text color={appTokens.colors.textMuted}>{`${availableSkills.length} skills`}</Text>
+          </Box>
+        ) : null}
+        {autoMode ? <StatusPill tone="warning" label="AUTO" tokens={appTokens} /> : null}
+        <Box onClick={() => { if (models.length > 0) setActiveModal((p) => (p === 'model' ? null : 'model')); }}>
+          <Text color={appTokens.colors.secondary}>
+            {`${providerName !== 'ollama' ? `${providerName}/` : ''}${selectedModel || 'none'}`}
           </Text>
-          <Badge variant="info">{String(models.length || 0)}</Badge>
         </Box>
+        {columns >= 90 ? (
+          <Box onClick={() => setActiveModal((p) => (p === 'palette' ? null : 'palette'))}>
+            <Text color={appTokens.colors.textMuted}>[Ctrl+K]</Text>
+          </Box>
+        ) : null}
       </Box>
-      {columns >= 90 && (
-        <Box
-          flexDirection="row"
-          alignItems="center"
-          onClick={() => {
-            if (activeModal) setActiveModal(null);
-          }}
-        >
-          <Text color="gray" dimColor>{activeModal ? '[Esc Close Modal]' : '[Ctrl+O Model • Ctrl+T View]'}</Text>
-        </Box>
-      )}
     </Box>
   );
 
   if (isLoading) {
     return (
-      <ThemeProvider theme={defaultTheme}>
+      <ThemeProvider theme={appTerminaTheme}>
         <Box flexDirection="column" width={columns} height={rows}>
-          <Box paddingX={1} flexDirection="row" justifyContent="space-between" alignItems="center" width={columns}>
-            <Text bold color={myTheme.colors.primary}>
-              ⚡ Agentic TUI <Text color="gray" dimColor>v1.0.0</Text>
+          <Box paddingX={1} width={columns}>
+            <Text bold color={appTokens.colors.primary}>
+              {'⚡ TERMINA '}
+              <Text color={appTokens.colors.textMuted}>{APP_VERSION}</Text>
             </Text>
           </Box>
-          <Divider width={columns} theme={myTheme} />
+          <Divider />
           <Box flexGrow={1} alignItems="center" justifyContent="center" width={columns}>
-            <StatusIndicator
-              status="loading"
-              label={`Initializing ${providerName} provider...`}
-              theme={myTheme}
-            />
+            <StatusPill tone="active" label={`Initializing ${providerName} provider...`} tokens={appTokens} />
           </Box>
         </Box>
       </ThemeProvider>
@@ -216,113 +264,139 @@ const App: React.FC = () => {
   }
 
   return (
-    <ThemeProvider theme={defaultTheme}>
+    <ThemeProvider theme={appTerminaTheme}>
       <Box flexDirection="column" width={columns}>
-        {/* Top Header */}
-        {renderStatusLine()}
-        <Divider width={columns} theme={myTheme} style={activeModal ? 'bold' : 'single'} />
+        {renderHeader()}
+        <Divider />
 
-        {error && (
+        {error ? (
           <Box paddingX={1} width={columns}>
-            <Text color="red">Provider error ({providerName}): {error}</Text>
+            <StatusPill tone="error" label={`Provider error (${providerName}): ${error}`} tokens={appTokens} />
           </Box>
-        )}
+        ) : null}
 
         {activeModal ? (
-          <Box
-            height={rows - 4}
-            width={columns}
-            flexDirection="column"
-            alignItems="center"
-            justifyContent="center"
-          >
-            {activeModal === 'model' && (
-              <Box flexDirection="column" borderStyle="round" borderColor={myTheme.colors.primary} paddingX={2} paddingY={1} width={Math.min(64, columns - 4)}>
-                <Text bold color={myTheme.colors.primary}>Select {providerName} Model</Text>
-                <Text color="gray" dimColor>Current: {selectedModel || 'none'}</Text>
+          <Box height={rows - 4} width={columns} flexDirection="column" alignItems="center" justifyContent="center">
+            {activeModal === 'palette' ? (
+              <CommandPalette
+                items={paletteItems}
+                onClose={() => setActiveModal(null)}
+                width={Math.min(72, columns - 4)}
+                isActive={activeModal === 'palette'}
+                tokens={appTokens}
+              />
+            ) : null}
+
+            {activeModal === 'model' ? (
+              <Box
+                flexDirection="column"
+                borderStyle="round"
+                borderColor={appTokens.colors.borderFocus}
+                paddingX={2}
+                paddingY={1}
+                width={Math.min(64, columns - 4)}
+              >
+                <Text bold color={appTokens.colors.primary}>{`Select ${providerName} Model`}</Text>
+                <Text color={appTokens.colors.textMuted}>{`Current: ${selectedModel || 'none'}`}</Text>
                 <Box marginTop={1}>
                   <ClickableSelect
-                    options={models.map((m) => ({
-                      label: m,
-                      value: m,
-                      icon: m === selectedModel ? '●' : '○',
-                    }))}
+                    options={models.map((m) => ({ label: m, value: m, icon: m === selectedModel ? '●' : '○' }))}
                     activeIndex={modelNav.activeIndex}
                     onActiveChange={modelNav.setActiveIndex}
-                    onSelect={(value) => {
-                      setSelectedModel(value);
-                      if (providerName === 'ollama') saveUserConfig({ model: value });
-                      setActiveModal(null);
-                    }}
+                    onSelect={(value) => { selectModel(value); setActiveModal(null); }}
                     visibleOptionCount={6}
-                    color="white"
+                    color={appTokens.colors.textPrimary}
                     theme={myTheme}
                   />
                 </Box>
                 <Box marginTop={1} onClick={() => setActiveModal(null)}>
-                  <Text color="gray" dimColor>[↑/↓ Navigate • Enter Select • Click to Select • Esc Close]</Text>
+                  <Text color={appTokens.colors.textMuted}>[↑/↓ Navigate • Enter/Click Select • Esc Close]</Text>
                 </Box>
               </Box>
-            )}
+            ) : null}
 
-            {activeModal === 'clear' && (
+            {activeModal === 'clear' ? (
               <Dialog
-                isOpen={true} title="Clear Chat History" message="Are you sure you want to clear all chat messages?"
+                isOpen={true}
+                title="Clear Chat History"
+                message="Are you sure you want to clear all chat messages?"
                 actions={[{ label: 'Clear History', value: 'clear' }, { label: 'Cancel', value: 'cancel' }]}
                 onAction={(a) => { if (a.value === 'clear') setMessages([]); setActiveModal(null); }}
-                onDismiss={() => setActiveModal(null)} theme={myTheme}
+                onDismiss={() => setActiveModal(null)}
+                theme={myTheme}
               />
-            )}
+            ) : null}
 
-            {activeModal === 'skills' && (
-              <Box flexDirection="column" borderStyle="round" borderColor={myTheme.colors.primary} paddingX={2} paddingY={1} width={Math.min(74, columns - 4)}>
-                <Text bold color={myTheme.colors.primary}>Engineering Skills (ruby + react + node packs)</Text>
-                <Text color="gray" dimColor>Select a skill to load into session instructions:</Text>
+            {activeModal === 'skills' ? (
+              <Box
+                flexDirection="column"
+                borderStyle="round"
+                borderColor={appTokens.colors.borderFocus}
+                paddingX={2}
+                paddingY={1}
+                width={Math.min(74, columns - 4)}
+              >
+                <Text bold color={appTokens.colors.primary}>Engineering Skills</Text>
+                <Text color={appTokens.colors.textMuted}>Select a skill to load into session instructions:</Text>
                 <Box marginTop={1}>
                   <Select
-                    items={availableSkills.map((s) => ({ label: `${s.name} [${s.pack}/${s.family}] - ${s.triggers.slice(0, 28) || 'standard'}`, value: s.name }))}
+                    items={availableSkills.map((s) => ({
+                      label: `${s.name} [${s.pack}/${s.family}] - ${s.triggers.slice(0, 28) || 'standard'}`,
+                      value: s.name,
+                    }))}
                     onSelect={(item) => {
                       const file = findSkillFile(item.value);
                       if (file) {
-                        setMessages((prev) => [{ role: 'system', content: `[Skill loaded: ${item.value}]\n\n${readFileSync(file, 'utf8')}`, timestamp: Date.now() }, ...prev]);
+                        setMessages((prev) => [
+                          { role: 'system', content: `[Skill loaded: ${item.value}]\n\n${readFileSync(file, 'utf8')}`, timestamp: Date.now() },
+                          ...prev,
+                        ]);
                       }
                       setActiveModal(null);
                     }}
-                    focus={true} theme={myTheme} maxVisible={6}
+                    focus={true}
+                    theme={myTheme}
+                    maxVisible={6}
                   />
                 </Box>
                 <Box marginTop={1} onClick={() => setActiveModal(null)}>
-                  <Text color="gray" dimColor>[↑/↓ Navigate • Enter Load Skill • Esc Close]</Text>
+                  <Text color={appTokens.colors.textMuted}>[↑/↓ Navigate • Enter Load Skill • Esc Close]</Text>
                 </Box>
               </Box>
-            )}
+            ) : null}
           </Box>
         ) : (
           <>
             <Box display={activeTab === 'chat' ? 'flex' : 'none'} width={columns} flexDirection="column">
               <MissionBar width={columns} />
               <Chat
-                client={client} provider={provider} providerName={providerName} messages={messages} onSendMessage={handleSendMessage} setMessages={setMessages}
-                models={models} isConnected={isConnected} theme={myTheme} isActive={activeTab === 'chat'}
-                columns={columns} rows={rows} selectedModel={selectedModel} onSelectModel={(m) => { setSelectedModel(m); if (providerName === 'ollama') saveUserConfig({ model: m }); }}
-                isSelectingModel={Boolean(activeModal)} onOpenModal={(m) => setActiveModal(m)}
+                client={client}
+                provider={provider}
+                providerName={providerName}
+                messages={messages}
+                onSendMessage={handleSendMessage}
+                setMessages={setMessages}
+                models={models}
+                isConnected={isConnected}
+                theme={myTheme}
+                isActive={activeTab === 'chat'}
+                columns={columns}
+                rows={rows}
+                selectedModel={selectedModel}
+                onSelectModel={selectModel}
+                isSelectingModel={Boolean(activeModal)}
+                onOpenModal={(m) => setActiveModal(m)}
                 autoMode={autoMode}
               />
             </Box>
             <Box display={activeTab === 'system' ? 'flex' : 'none'} width={columns} flexDirection="column">
-              <StatusBar client={client} provider={provider} providerName={providerName} tokenCount={calculateTokenCount()} theme={myTheme} width={columns} />
+              <StatusBar client={client} provider={provider} providerName={providerName} tokenCount={tokenCount} theme={myTheme} width={columns} />
             </Box>
             <Box display={activeTab === 'genui' ? 'flex' : 'none'} width={columns} flexDirection="column">
               <GenUIPanel width={columns} height={Math.max(6, rows - 4)} theme={myTheme} isActive={activeTab === 'genui'} />
             </Box>
             <Box display={activeTab === 'supervisor' ? 'flex' : 'none'} width={columns} flexDirection="column">
-              <SupervisorPanel
-                width={columns}
-                height={Math.max(6, rows - 4)}
-                theme={myTheme}
-                isActive={activeTab === 'supervisor'}
-                pollMs={5_000}
-              />
+              <SupervisorPanel width={columns} height={Math.max(6, rows - 4)} theme={myTheme} isActive={activeTab === 'supervisor'} pollMs={5_000} />
             </Box>
           </>
         )}

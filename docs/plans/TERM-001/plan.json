@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "featureId": "TERM-001",
+  "title": "P1 Foundation, Design System, Shell & Command Palette",
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "title": "Add capability-aware design tokens and termina-ui theme bridge",
+      "description": "Create src/design/tokens.ts with slate/violet/cyan truecolor tokens, ANSI-256/ANSI-16/none fallback via ColorLevel, and Unicode/ASCII status glyphs. Create src/design/termina-theme.ts bridging tokens into @nemesis-oss/termina-ui Theme and legacy InkUITheme shape, and point src/theme.ts at the unified tokens.",
+      "type": "feature",
+      "dependencies": [],
+      "acceptanceCriteria": ["ACC-001", "ACC-002"],
+      "likelyFiles": [
+        "src/design/tokens.ts",
+        "src/design/termina-theme.ts",
+        "src/theme.ts",
+        "test/design-tokens.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/design-tokens.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "s",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-002",
+      "title": "Add live MCP status reader and semantic UI primitives",
+      "description": "Extend src/tools.ts with getMcpStatus() reading MCP_SERVERS and activeClients for real configured/enabled/connected counts. Add StatusPill, MetricTile, Card, and ContextMeter primitives under src/components/primitives/ using unified tokens and glyph+label+color semantics.",
+      "type": "feature",
+      "dependencies": ["TASK-001"],
+      "acceptanceCriteria": ["ACC-002", "ACC-003"],
+      "likelyFiles": [
+        "src/tools.ts",
+        "src/components/primitives/StatusPill.tsx",
+        "src/components/primitives/MetricTile.tsx",
+        "src/components/primitives/Card.tsx",
+        "src/components/primitives/ContextMeter.tsx",
+        "src/components/primitives/index.ts",
+        "test/primitives.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/primitives.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "m",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-003",
+      "title": "Add global CommandPalette overlay and fuzzy filter helper",
+      "description": "Add filterPaletteItems() helper with case-insensitive prefix-first fuzzy/substring matching preserving group order, and CommandPalette overlay reusing useListNavigation and ClickableSelect with Escape close and keyboard/click selection.",
+      "type": "feature",
+      "dependencies": ["TASK-001", "TASK-002"],
+      "acceptanceCriteria": ["ACC-004"],
+      "likelyFiles": [
+        "src/components/command-palette/filter.ts",
+        "src/components/command-palette/CommandPalette.tsx",
+        "src/components/command-palette/index.ts",
+        "test/command-palette.test.ts"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/command-palette.test.ts"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "s",
+      "risk": "low",
+      "tdd": { "required": true }
+    },
+    {
+      "id": "TASK-004",
+      "title": "Wire unified shell, nav, Ctrl+K palette, live MCP/version, and retire mouse shim",
+      "description": "Update src/App.tsx to wrap the app in a single ThemeProvider driven by detectTerminalCapabilities() + buildTerminaTheme(), read version from package.json, show live MCP status from getMcpStatus(), adapt header layout responsively across <80/80-119/>=120 cols, wire Ctrl+K CommandPalette and Alt+1..4/Ctrl+T switching without colliding with GenUIPanel bare 1/2/3/arrow keys, remove redundant mouseTrackingShim, and switch safe Badge/Divider imports to @nemesis-oss/termina-ui.",
+      "type": "feature",
+      "dependencies": ["TASK-001", "TASK-002", "TASK-003"],
+      "acceptanceCriteria": ["ACC-005", "ACC-006"],
+      "likelyFiles": [
+        "src/App.tsx",
+        "src/components/GenUIPanel.tsx",
+        "src/components/ui/mouse/index.ts",
+        "src/components/ui/mouse/mouseTrackingShim.tsx",
+        "test/app-shell.test.tsx"
+      ],
+      "verification": {
+        "command": ["node", "--import", "tsx", "--test", "test/app-shell.test.tsx"],
+        "expectedStatus": "passed"
+      },
+      "estimatedScope": "m",
+      "risk": "medium",
+      "tdd": { "required": true }
+    }
+  ],
+  "edges": [
+    { "from": "TASK-001", "to": "TASK-002", "reason": "Primitives consume unified tokens" },
+    { "from": "TASK-001", "to": "TASK-003", "reason": "CommandPalette uses unified tokens" },
+    { "from": "TASK-002", "to": "TASK-003", "reason": "CommandPalette uses StatusPill primitive" },
+    { "from": "TASK-001", "to": "TASK-004", "reason": "App shell mounts unified ThemeProvider" },
+    { "from": "TASK-002", "to": "TASK-004", "reason": "App shell uses live getMcpStatus and StatusPill" },
+    { "from": "TASK-003", "to": "TASK-004", "reason": "App shell mounts Ctrl+K CommandPalette" }
+  ],
+  "verticalSlices": [
+    ["TASK-001", "TASK-002", "TASK-003", "TASK-004"]
+  ]
+}

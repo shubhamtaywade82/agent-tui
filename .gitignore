@@ -33,3 +33,4 @@ supervisor-data/
 results/
 .agent/
 *.pid
+.ai-kit

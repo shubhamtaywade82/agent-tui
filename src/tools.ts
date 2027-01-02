@@ -28,6 +28,8 @@ export const MCP_SERVERS: McpServerConfig[] = [
   { id: 'sequential-thinking', name: 'Sequential Thinking', command: 'npx', args: ['-y', '@modelcontextprotocol/server-sequential-thinking'], enabled: true, description: 'Thought sequences' },
   { id: 'binance-sdk', name: 'Binance Local SDK', command: 'node', args: ['./node_modules/@nemesis-oss/binance-sdk/dist/mcp/index.js'], enabled: true, description: 'Binance Spot, Futures, Margin SDK' },
   { id: 'binance-cloud', name: 'Binance Agentic Cloud', url: process.env['BINANCE_MCP_URL'] || 'https://agent.binance.com/mcp/agentic', transport: 'http', enabled: Boolean(process.env['BINANCE_OAUTH_TOKEN']), disabledReason: 'Requires OAuth token in BINANCE_OAUTH_TOKEN', description: 'Binance Cloud trading & market data' },
+  { id: 'agent-memory', name: 'Agent Memory Kit', command: 'agent-memory', args: ['mcp'], enabled: Boolean(process.env['AGENT_MEMORY_ENABLED']), disabledReason: 'Set AGENT_MEMORY_ENABLED=1 and install agent-memory-kit', description: 'Cross-session memory (observations + FTS5 retrieval)' },
+  { id: 'rails-flow-explorer', name: 'Rails Flow Explorer', command: 'rfe-mcp', args: ['--repo', process.cwd()], enabled: Boolean(process.env['RAILS_FLOW_EXPLORER']) || existsSync(resolve(process.cwd(), 'config/routes.rb')), disabledReason: 'Requires rfe-mcp on PATH and a Rails repo (config/routes.rb)', description: 'Rails code intelligence (FeatureGraph, routes, models, impact)' },
 ];
 
 import { evaluateMathExpression, calculator } from './utils/math.js';
@@ -196,6 +198,25 @@ export async function connectMcpServer(cfg: McpServerConfig): Promise<McpClient 
 
 let registryPromise: Promise<ToolRegistry> | null = null;
 const activeClients: McpClient[] = [];
+const activeServerIds: string[] = [];
+
+export interface McpStatusSummary {
+  configured: number;
+  enabled: number;
+  connected: number;
+  serverIds: string[];
+}
+
+export function getMcpStatus(): McpStatusSummary {
+  const cfg = loadConfig();
+  const enabled = MCP_SERVERS.filter((s) => s.enabled && isMcpEnabled(s.id, cfg)).length;
+  return {
+    configured: MCP_SERVERS.length,
+    enabled,
+    connected: activeClients.length,
+    serverIds: [...activeServerIds],
+  };
+}
 
 export async function getActiveToolRegistry(): Promise<ToolRegistry> {
   if (registryPromise) return registryPromise;
@@ -211,6 +232,7 @@ export async function getActiveToolRegistry(): Promise<ToolRegistry> {
       const client = await connectMcpServer(serverCfg);
       if (!client) return;
       activeClients.push(client);
+      activeServerIds.push(serverCfg.id);
       await registerMcpTools(registry, createMcpAdapter(client, serverCfg.id));
     }));
     return registry;
@@ -223,6 +245,7 @@ export async function closeMcpServers(): Promise<void> {
     await client.close().catch(() => undefined);
   }
   activeClients.length = 0;
+  activeServerIds.length = 0;
   registryPromise = null;
 }
 

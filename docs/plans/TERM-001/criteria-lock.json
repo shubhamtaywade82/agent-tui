@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "featureId": "TERM-001",
+  "lockedAt": "2027-01-02T07:22:27.379Z",
+  "lockedBy": {
+    "kind": "agent"
+  },
+  "entries": [
+    {
+      "taskId": "TASK-001",
+      "criteria": [
+        "ACC-001",
+        "ACC-002"
+      ],
+      "criteriaHash": "72080d0df0009918184536dad6f4fc37e6ac6d29d68dee13bdc95defed76d249"
+    },
+    {
+      "taskId": "TASK-002",
+      "criteria": [
+        "ACC-002",
+        "ACC-003"
+      ],
+      "criteriaHash": "9ff85c2d28fe18bde2d54970da51f770bbe19bf801665563de8bdb1b1b028ca5"
+    },
+    {
+      "taskId": "TASK-003",
+      "criteria": [
+        "ACC-004"
+      ],
+      "criteriaHash": "d3381c85291d2cc4636ccbcc89b9421c8114b1636e4504289231f6abc96c590f"
+    },
+    {
+      "taskId": "TASK-004",
+      "criteria": [
+        "ACC-005",
+        "ACC-006"
+      ],
+      "criteriaHash": "c5b6daf86f9250e7a7df08c34b37283daf81ea9e88138df2be97fbd27c88cad6"
+    }
+  ],
+  "lockHash": "e7af3e4a21d44a8bf3da7093c45b5822235f73c6acc6414bb079048ba81da602"
+}

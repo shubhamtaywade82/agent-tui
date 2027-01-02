@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "featureId": "TERM-001",
+  "answers": [
+    {
+      "questionId": "users",
+      "value": "Developers and operators running the agentic-tui (Termina) interactive terminal cockpit locally or connected to Nexum.",
+      "source": "assumption",
+      "answeredAt": "2027-01-02T07:20:40.928Z"
+    },
+    {
+      "questionId": "done",
+      "value": "All 6 ACC criteria pass: unified capability-aware design tokens and ThemeProvider bridge, live getMcpStatus() header reading, semantic primitives (StatusPill, MetricTile, Card, ContextMeter), global Ctrl+K CommandPalette, GenUIPanel keybind collision fixed, redundant mouseTrackingShim removed, and npm run typecheck/test/build green.",
+      "source": "assumption",
+      "answeredAt": "2027-01-02T07:20:40.928Z"
+    },
+    {
+      "questionId": "rollback",
+      "value": "revert-deploy",
+      "source": "assumption",
+      "answeredAt": "2027-01-02T07:20:40.928Z"
+    },
+    {
+      "questionId": "data-sensitivity",
+      "value": "internal",
+      "source": "user",
+      "answeredAt": "2027-01-02T07:22:12.206Z"
+    },
+    {
+      "questionId": "auth-change",
+      "value": "no",
+      "source": "user",
+      "answeredAt": "2027-01-02T07:22:12.206Z"
+    },
+    {
+      "questionId": "production-impact",
+      "value": "no",
+      "source": "user",
+      "answeredAt": "2027-01-02T07:22:12.206Z"
+    }
+  ]
+}
