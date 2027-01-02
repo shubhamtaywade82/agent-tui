@@ -138,7 +138,10 @@ class OllamaProvider implements LLMProvider {
       tools: opts.tools as any,
       options: { temperature: opts.temperature ?? 0.7, num_ctx: opts.numCtx ?? 32768 },
       timeoutMs: opts.timeoutMs ?? 120_000,
+      ...(opts.signal ? { signal: opts.signal } : {}),
     });
+    // Prevent unhandled rejection if `for await` throws on abort before `await stream.finalResult`.
+    stream.finalResult?.catch(() => undefined);
     let thinking = ''; let content = '';
     for await (const ev of stream) {
       if (ev.type === 'thinking' && ev.data?.delta) { thinking += ev.data.delta; cb?.onThinking?.(ev.data.delta); }

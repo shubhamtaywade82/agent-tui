@@ -287,6 +287,9 @@ export class OpenCodeProvider implements LLMProvider {
     const sessionId = opts.sessionId ?? this.defaultSessionId;
     return this.runWithFailover(opts, async (client, model) => {
       const stream = await client.session({ id: sessionId }).chatStream(this.buildRequest(opts, model), opts.signal);
+      // OpenAIChatCompletionStream rejects `finalResult` on abort even when we
+      // only consume the async iterator; attach a handler to avoid crashing Node.
+      (stream as { finalResult?: Promise<unknown> }).finalResult?.catch(() => undefined);
       let content = '';
       let thinking = '';
       const pending = new Map<string, PendingTool>();

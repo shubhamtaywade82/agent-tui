@@ -1016,6 +1016,7 @@ const Chat: React.FC<ChatProps> = ({
         if (phase !== 'idle') {
           userCancelledRef.current = true;
           chatAbortRef.current?.abort();
+          transcriptAbortRef.current?.abort();
           resetStream('idle');
           show('Cancelled', 'warning', 2000);
         }

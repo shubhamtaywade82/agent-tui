@@ -306,3 +306,40 @@ test('auto tries all paid models first and falls back to free models', async () 
     await srv.close();
   }
 });
+
+test('aborting chatStream does not leave an unhandled finalResult rejection', async () => {
+  const { createServer } = await import('node:http');
+  const unhandled: unknown[] = [];
+  const onUnhandled = (err: unknown) => unhandled.push(err);
+  process.on('unhandledRejection', onUnhandled);
+  const srv = createServer((req, res) => {
+    const port = (srv.address() as { port: number }).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    if (req.url === '/inference/go/v1/models') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(goCatalog(baseUrl)));
+      return;
+    }
+    if (req.url === '/inference/v1/models') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(generalCatalog(baseUrl)));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.write('data: {"choices":[{"delta":{"content":"hel"}}]}\n\n');
+    // Keep SSE stream open until client aborts.
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const baseUrl = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  try {
+    const provider = await makeProvider(baseUrl);
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 50);
+    await assert.rejects(() => provider.chatStream({ messages: [{ role: 'user', content: 'hi' }], signal: ac.signal }));
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(unhandled.length, 0, `unexpected unhandledRejection: ${String(unhandled[0])}`);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    srv.close();
+  }
+});

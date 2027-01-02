@@ -329,6 +329,7 @@ async function runSingleTurn(
       think: opts.think,
       ...(opts.signal ? { signal: opts.signal } : {}),
     });
+    stream.finalResult?.catch(() => undefined);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const detail = err instanceof Error ? err.stack : undefined;
